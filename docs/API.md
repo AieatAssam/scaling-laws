@@ -44,7 +44,7 @@ Fields: `db` (the Content node), `rng: RandomNumberGenerator`, `persist: Diction
 Constant: `CURRENCY_LAYER`, which maps each currency to its reset layer (`cash`, `compute` → 0; `equity` → 1; `insights` → 2; `breakthroughs`, `data`, `energy` → 3; `legacy` → 4).
 
 - `_init(content_db = null, seed_value: int = 1)`
-- `START_CASH = 20.0`: cash granted at the start of every run and after every reset, so the first producer is affordable.
+- `OPENING_CASH = 38.0` starts a new run. `START_CASH = 20.0` funds the rebuild after each layer reset.
 - `static fresh_run() -> Dictionary`, `static fresh_layer() -> Dictionary`
 - `cur(name) -> BigNum`, `set_cur(name, v: BigNum)`, `add_cur(name, v: BigNum)`
 - `owned(id) -> int`: producer count this run.
@@ -65,7 +65,7 @@ Every action returns `{ok: bool, reason: String, ...}`. Failures include a human
 
 The UI may call the pure statics below for read-only previews. Each `*_blocker` returns `""` when the action would succeed, otherwise the reason it would fail. Actions call the same blockers first, so the panel text and the action can't disagree.
 
-Constants: `REVENUE`, `COST_GROWTH`, `MILESTONES`, `MIN_TRAIN_SPEND` (100), `TRAIN_ENERGY`, `TRAIN_DATA`, `REFUND_SHARE` (0.5: a failed run returns this share of its spend), `SCORE_ROLL` (0.02: a run's score rolls +/- this), `FAIL_FLOOR` (0.4: Ops cut a run's fail chance to this share of its base at most), `PICK_MAX_FAIL` (0.2: a chased run must fail at most this often; each run's `chase_margin` sets how far it must predict above the best), `PICK_NEAR_BEST` (0.45: Standard replaces a fail-blocked Frontier in the pick when it predicts within this share below the best), `DATA_RATE`, `ENERGY_RATE`, `ENERGY_CAP`, `DEBT_RATE`, `SLIDER_SAFE` (0.3), `EVENT_INTERVAL`, `EVENT_CHANCE`, `OFFLINE_CAP` (86400), `OFFLINE_EFF` (0.5), `OFFLINE_STEP` (60), `LEGACY_MULT`, `AUTO_RESET_MIN_SECONDS` (60).
+Constants: `REVENUE`, `COST_GROWTH`, `MILESTONES`, `TRAIN_ENERGY`, `TRAIN_DATA`, `REFUND_SHARE` (0.5: a failed run returns this share of its spend), `SCORE_ROLL` (0.02: a run's score rolls +/- this), `FAIL_FLOOR` (0.4: Ops cut a run's fail chance to this share of its base at most), `PICK_MAX_FAIL` (0.2: a chased run must fail at most this often; each run's `chase_margin` sets how far it must predict above the best), `PICK_NEAR_BEST` (0.45: Standard replaces a fail-blocked Frontier in the pick when it predicts within this share below the best), `DATA_RATE`, `ENERGY_RATE`, `ENERGY_CAP`, `DEBT_RATE`, `SLIDER_SAFE` (0.3), `EVENT_INTERVAL`, `EVENT_CHANCE`, `OFFLINE_CAP` (86400), `OFFLINE_EFF` (0.5), `OFFLINE_STEP` (60), `LEGACY_MULT`, `AUTO_RESET_MIN_SECONDS` (60).
 
 | Function | Returns / notes |
 |---|---|
@@ -90,10 +90,10 @@ Constants: `REVENUE`, `COST_GROWTH`, `MILESTONES`, `MIN_TRAIN_SPEND` (100), `TRA
 | `new_run(s)` | Starts a new run after the current one ends. |
 | `run_def(s, id)` | `TrainingRunDef` from `content/training_runs`, or null. |
 | `training_fail_factor(s) -> float` | Ops cut: `max(FAIL_FLOOR, 1 - sum of fail_per_hire x hires)`. |
-| `training_preview(s, id) -> Dictionary` | `id` is a run type (`fine_tune`, `standard`, `frontier`). Keys `ok`, `reason` ("unknown run type", "already training", "needs at least N compute", "not enough energy or data"), `id`, `title`, `spend`, `seconds`, `score_mult`, `base_fail`, `fail_factor`, `fail_chance` (base x Ops factor), `min_compute` (smallest stock at which the share meets `MIN_TRAIN_SPEND`), `predicted_score` (log10(spend) x training multiplier x `score_mult`, before the roll; 0 when the spend is zero), `bonus_now` and `bonus_if_success` (compute bonus before and after the predicted score lands), `factors` (see `training_factors`), `revenue_seconds` (the run type's cash burst length) and `revenue` (BigNum: the burst paid on success now, `revenue_seconds` x `cash_per_second`, before the run's own score). |
+| `training_preview(s, id) -> Dictionary` | `id` is a run type (`fine_tune`, `standard`, `frontier`). Keys `ok`, `reason` ("unknown run type", "already training", "needs at least N compute", "not enough energy or data"), `id`, `title`, `spend`, `seconds`, `score_mult`, `base_fail`, `fail_factor`, `fail_chance` (base x Ops factor), `min_compute` (minimum stock from the run definition, independent of spend share), `predicted_score` (log10(spend) x training multiplier x `score_mult`, before the roll; 0 when the spend is zero), `bonus_now` and `bonus_if_success` (compute bonus before and after the predicted score lands), `factors` (see `training_factors`), `revenue_seconds` (the run type's cash burst length) and `revenue` (BigNum: the burst paid on success now, `revenue_seconds` x `cash_per_second`, before the run's own score). |
 | `pick_training(s) -> String` | The run the simulator and auto-train pick, or `""`. The highest predicted score among startable runs that beat the best by their own `chase_margin` and fail at most `PICK_MAX_FAIL`. Fallback: if Frontier fails above `PICK_MAX_FAIL` and Standard's predicted score is at least `(1 - PICK_NEAR_BEST)` x best (`PICK_NEAR_BEST` = 0.45), pick Standard. Otherwise the startable run with the most cash per second, `(1 - fail) x revenue_seconds / seconds` (fine-tune), or `""` when none can start. Pure. |
 | `training_factors(s) -> Dictionary` | Keys `data`, `architecture`, `researcher`, `total`. `total` is the multiplier applied to the score. |
-| `start_training(s, id)` | Charges the spend up front (and energy/data after reset 3). Result adds `id`, `spend`, `seconds`. The run dict in `layers[0].training` holds `type`, `spend`, `log`, `left`, `fail`, `score_mult` and `revenue_seconds`. |
+| `start_training(s, id, batch=false)` | Optional Fine-tune batch stores the remaining count in `queued`. Each repeat rechecks affordability and emits `auto_train` with `batch=true`. `stop_batch(s)` clears only pending repeats. Charges the spend up front (and energy/data after reset 3). Result adds `id`, `spend`, `seconds`. The run dict in `layers[0].training` holds `type`, `spend`, `log`, `left`, `fail`, `score_mult` and `revenue_seconds`. |
 | `layer_def(s, k)` | `LayerDef` for layer k, or null. |
 | `reset_preview(s, k) -> Dictionary` | Keys `layer`, `currency`, `gain`, `holding`, `highlight`, `allowed`, `reason`. |
 | `perform_reset(s, k)` | Result adds `layer`, `gain`, `currency`. |
@@ -179,7 +179,7 @@ Automation runs inside `tick` and emits no `producer_bought` for auto-buy, so th
 
 Read helpers also include `staff_cost(role, count=1) -> BigNum`.
 
-Actions (each returns the Sim result dict and emits its signal only on `ok`): `buy_producer(id, count=1)`, `start_training(run_type)`, `hire(role, count=1)`, `research(id)`, `set_slider(value)`, `buy_automation(id)`, `buy_legacy(key)`, `start_challenge(id)`, `abandon_challenge()`, `resolve_event(choice)`, `reset_layer(layer)`, `new_run()`, `agi_choose(method)` (`ship`, `redteam` or `full`; the last two start an evaluation), `start_moonshot(id)`, `start_research_programme()`, `outship(id)`, `acqui_hire(id)`.
+Actions (each returns the Sim result dict and emits its signal only on `ok`): `buy_producer(id, count=1)`, `start_training(run_type, batch=false)`, `hire(role, count=1)`, `research(id)`, `set_slider(value)`, `buy_automation(id)`, `buy_legacy(key)`, `start_challenge(id)`, `abandon_challenge()`, `resolve_event(choice)`, `reset_layer(layer)`, `new_run()`, `agi_choose(method)` (`ship`, `redteam` or `full`; the last two start an evaluation), `start_moonshot(id)`, `start_research_programme()`, `outship(id)`, `acqui_hire(id)`.
 `set_setting(key, value)` writes `persist.settings` and emits `settings_changed`.
 
 Signals:

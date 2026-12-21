@@ -3,7 +3,7 @@
 Pixel-art incremental game: run an AI lab from a garage to AGI. Godot 4.7 (GDScript only), 360x640
 base viewport, Press Start 2P font, ASCII UI text and palette-only colours.
 Godot binary: `/Applications/Godot.app/Contents/MacOS/Godot` (referred to as `$GODOT`).
-macOS desktop first; Android later → pointer-first input (mouse == touch, no hover-only or
+Desktop, Android and iOS → pointer-first input (mouse == touch, no hover-only or
 keyboard-only features), responsive layout, no fixed resolution.
 **Nothing stubbed.** Every feature must be implemented and playable end to end.
 Agents: do NOT `git commit` (the orchestrator commits). Only touch files in your task's scope.
@@ -14,7 +14,10 @@ Keep code small and boring; no speculative abstractions.
 PRODUCERS — 12 tiers; cost grows with ownership; milestone multipliers at 25/50/100/200 owned.
 ids: intern_laptop, cloud_gpus, server_rack, data_centre, custom_silicon, hyperscale_campus,
 fusion_plant, orbital_cluster, lunar_foundry, dyson_swarm, matrioshka_brain, universe_simulator.
-Output is Compute (FLOPs); Cash comes from production and is spent on producers, staff and upgrades.
+Output is Compute (FLOPs); Cash comes from production and is spent on producers and upgrades.
+Equity pays for staff. The 2x purchase mode buys to the next milestone. Funding unlocks one
+choice of +20% cash or +10% compute until Paradigm Shift or a higher reset.
+Fresh runs start with 38 cash and resets with 20. Fine-tune, Standard and Frontier require a stock of 100, 200 and 400 compute respectively.
 Training has Fine-tune (cash burst), Standard and Frontier runs; runs spend compute, need data and
 energy after a Paradigm Shift, take time, can fail, and successful runs improve the generation's
 compute bonus. The best score also gives a reduced bonus across resets.
@@ -22,6 +25,7 @@ Run roles: Fine-tune is short, safe and pays the best cash burst. Frontier spend
 risky run for the highest score and no burst. Standard spends 60% of compute, a moderate score and a
 moderate burst. Each run type has a chase_margin: how far its predicted score must land above the
 generation best for the auto-pick to chase it (Frontier 3%, Standard 0%, Fine-tune not chased).
+After funding, manual Fine-tune batches run up to three times. Each start pays normal costs. Insufficient stock, cancellation or a reset clears pending repeats. Auto-train takes over when purchased.
 Auto-pick (Sim.pick_training): chase the highest-predicted run that beats the best by its chase_margin
 and fails at most 20%. If Frontier is blocked by that fail cap and Standard predicts within 45% below the best,
 Standard is picked instead (a player who cannot safely run Frontier takes Standard for cash plus a shot at the
@@ -36,7 +40,7 @@ RESET LAYERS (each: new currency, longer horizon, new mechanic; resets never del
   Breakthroughs at level 1, grows 1.4x per level, takes 4–8h and grants +3% permanent compounding
   compute per level, up to level 25. Launch actions give timed boosts and
    cooldowns; the Launch Pad moonshot shortens them.
-4. Singularity → Legacy (1.34e12 lifetime cash threshold). Unlocks rival labs, three challenge tiers and five sequential AGI stages.
+4. Singularity → Legacy (1.34e12 lifetime cash threshold). Unlocks three challenge tiers and permanent perks. Rival labs and five sequential AGI stages open at the first Paradigm Shift.
    Keeps unspent Breakthroughs and in-progress moonshots; Data and Energy reset. Paradigm upgrades
    still reset. The final AGI stage starts no earlier than day 9 after Ship, day 9.5 after Red-team,
    or day 11 after Full eval.
@@ -45,7 +49,7 @@ RESET LAYERS (each: new currency, longer horizon, new mechanic; resets never del
 Gain = floor(sqrt(lifetime/threshold)); UI highlights the reset when gain >= 2x current holding.
 
 SYSTEMS
-- Benchmarks: auto-unlocking achievements with permanent bonuses.
+- Benchmarks: auto-unlocking achievements with permanent bonuses or cosmetic rooftop beacons. One goal can be pinned.
 - Events and breaking news: short event choices have trade-offs; timed news chips can be caught for
   cash, compute or temporary boosts.
 - Offline progress: 24h cap, 50% efficiency, "while you were away" summary.

@@ -378,9 +378,10 @@ func _room_centre() -> Vector2:
 	var v := _art_view()
 	var room_top: float = LabData.floor_origin(newest).y
 	var room_bottom: float = room_top + LabData.FLOOR.y
+	var roof_space := clampf(v.y - LabData.FLOOR.y, 0.0, LabData.ROOF.y)
 	var edge := -INF
 	for e in _room_edges():
-		if e >= room_bottom and e - v.y <= room_top:
+		if e >= room_bottom and e - v.y <= room_top - roof_space + 0.01:
 			edge = maxf(edge, e)
 	if edge == -INF:
 		return tier_art_pos(newest)

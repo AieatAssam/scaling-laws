@@ -71,8 +71,22 @@ jobs:
           godot --headless --path . -s tools/smoke.gd 2>&1 | tee smoke.log
           grep -qx "OK" smoke.log
 
+      - name: Play the opening purchase, milestone and funding reset
+        run: |
+          set -o pipefail
+          godot --headless --path . --quit-after 300 -s tools/lab_smoke.gd 2>&1 | tee lab.log
+          grep -qx "LAB OK" lab.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compile Error' lab.log; then exit 1; fi
+
       - name: Pacing simulator
         run: godot --headless --path . -s tools/simulate.gd -- --hours=336 --seed=1 --ending=aligned
+
+      - name: Check both lab focus paths
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for focus in cash compute; do
+            godot --headless --path . -s tools/simulate.gd -- --hours=336 --seed=1 --ending=aligned --focus="$focus"
+          done
 
       - name: Upload logs
         if: always()
@@ -82,5 +96,6 @@ jobs:
           path: |
             gut.log
             smoke.log
+            lab.log
           if-no-files-found: ignore
           retention-days: 7

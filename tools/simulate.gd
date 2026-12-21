@@ -1,7 +1,7 @@
 extends SceneTree
 ## Headless pacing simulator. It plays the real core (Sim / Rules / GameState) with a scripted strategy.
 ##
-##   $GODOT --headless --path . -s tools/simulate.gd -- --hours=336 --seed=1 [--ending=aligned|rushed|open_sourced] [--lazy] [--verbose]
+##   $GODOT --headless --path . -s tools/simulate.gd -- --hours=336 --seed=1 [--ending=aligned|rushed|open_sourced] [--focus=cash|compute] [--batches] [--lazy] [--verbose]
 ##
 ## Prints an unlock timeline and a pacing report. Exits 1 with "CHECK FAILED: ..." lines when a check fails.
 ## Times are game hours from the start of the run. The strategy: best-payback producers, staff, research on one
@@ -64,6 +64,10 @@ var s: GameState
 var content
 var seed_value := 1
 var hours := LIMIT_HOURS
+var focus := ""
+var batches := false
+var first_day_starts := 0
+var first_day_repeats := 0
 var ending_target := "aligned"
 var lazy := false
 var verbose := false
@@ -118,7 +122,9 @@ func _initialize() -> void:
 	for i in content.get_all("agi_stages").size():
 		agi_timeline.append({"met": -1.0, "chosen": -1.0, "cleared": -1.0, "method": "", "failures": 0, "cooldowns": 0})
 	_run()
-	quit(_report())
+	var result := _report()
+	content.free()
+	quit(result)
 
 
 func _parse_args() -> bool:
@@ -129,6 +135,13 @@ func _parse_args() -> bool:
 			seed_value = int(a.get_slice("=", 1))
 		elif a.begins_with("--ending="):
 			ending_target = a.get_slice("=", 1)
+		elif a.begins_with("--focus="):
+			focus = a.get_slice("=", 1)
+			if not Sim.FOCUS.has(focus):
+				print("--focus must be cash or compute")
+				return false
+		elif a == "--batches":
+			batches = true
 		elif a == "--lazy":
 			lazy = true
 		elif a == "--verbose":
@@ -237,6 +250,8 @@ func _next_dt() -> float:
 # ---------------------------------------------------------------- strategy
 
 func _policy() -> void:
+	if focus != "":
+		Sim.choose_focus(s, focus)
 	_track_gains()
 	_resolve_event()
 	while not Desk.state(s)["slots"].is_empty():
@@ -394,7 +409,10 @@ func _training() -> void:
 	if lazy or not (s.run["layers"][0]["training"] as Dictionary).is_empty():
 		return
 	var pick := Sim.pick_training(s)
-	if pick != "" and Sim.start_training(s, pick)["ok"]:
+	var batch := batches and pick == "fine_tune" and Sim.batch_available(s)
+	if pick != "" and Sim.start_training(s, pick, batch)["ok"]:
+		if now() < DAY:
+			first_day_starts += 1
 		_record_pick(pick)
 		_log("train %s" % pick)
 
@@ -580,6 +598,8 @@ func _handle(evs: Array) -> void:
 				_unlock("first training run (%s)" % ("ok" if e["ok"] else "failed"), "first_training")
 				_log("training %s %s%s" % [e["id"], "ok" if e["ok"] else "failed", (" score %.2f" % e["score"]) if e["ok"] else ""])
 			"auto_train":
+				if now() < DAY and e.get("batch", false):
+					first_day_repeats += 1
 				_record_pick(e["id"])
 				_log("auto-train %s" % e["id"])
 			"reset":
@@ -904,6 +924,7 @@ func _report() -> int:
 	var pick_parts: Array = []
 	for d in content.get_all("training_runs"):
 		pick_parts.append("%s=%d" % [d.id, int(totals.get(d.id, 0))])
+	print("First 24h manual starts %d, queued repeats %d" % [first_day_starts, first_day_repeats])
 	print("PICKS " + " ".join(pick_parts))   # whole-game pick counts; tools/training_balance.gd reads this line
 	print("training picks by game window (counts; medians of log10 stock, training x, generation best, ops):")
 	var spans := [["< 1 h", 0.0, HOUR], ["1-24 h", HOUR, DAY], ["1-5 d", DAY, 5.0 * DAY], ["> 5 d", 5.0 * DAY, INF]]

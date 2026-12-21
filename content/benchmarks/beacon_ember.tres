@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BenchmarkDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/defs/benchmark_def.gd" id="1_s"]
+
+[resource]
+script = ExtResource("1_s")
+id = "beacon_ember"
+title = "First Light"
+description = "A warm beacon for the garage roof."
+icon = "benchmarks"
+badge = "gold"
+order = 900
+conditions = Array[Dictionary]([{"type": "benchmark_unlocked", "id": "own_intern_laptop_5"}, {"type": "benchmark_unlocked", "id": "compute_1k"}, {"type": "benchmark_unlocked", "id": "training_loss_4"}])

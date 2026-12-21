@@ -6,7 +6,7 @@ const AMOUNTS := [1, 5, -1]   # -1 = max affordable
 
 var _card: PanelResetCard
 var _equity: Label
-var _hint: Label
+var _staff_section: VBoxContainer
 var _picker: AmountPicker
 var _staff: Dictionary = {}   # role -> {hire: Button, info: Label, def}
 
@@ -17,8 +17,7 @@ func _build() -> void:
 	var box := PanelKit.section(page, "Staff", "hiring")
 	_equity = PanelKit.label("", PanelKit.TEXT)
 	box.add_child(_equity)
-	_hint = PanelKit.caption()
-	box.add_child(_hint)
+	_staff_section = box
 	_picker = AmountPicker.new().setup("Hire", AMOUNTS, "Hire")
 	_picker.changed.connect(func(_a: int) -> void: _refresh())
 	box.add_child(_picker)
@@ -99,7 +98,9 @@ func _refresh() -> void:
 	_card.refresh()
 	var s: GameState = Game.state
 	_equity.text = "Equity: %s" % s.cur("equity").format()
-	_hint.text = "" if s.resets(1) > 0 else "Hiring unlocks after your first Funding Round."
+	_staff_section.visible = s.resets(1) > 0
+	if not _staff_section.visible:
+		return
 	for role in _staff:
 		var o: Dictionary = _staff[role]
 		var d = o["def"]

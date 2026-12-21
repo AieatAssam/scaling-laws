@@ -2,11 +2,13 @@ class_name PanelResetCard
 extends PanelContainer
 ## One layer reset: what it yields, what it keeps and wipes, and a confirm step before it runs.
 
+const PURPOSE := ["", "Hire staff and choose a free lab focus.", "Fund research and set alignment.",
+	"Automate your lab and start the AGI race.", "Buy permanent perks and enter challenges."]
 const WIPES := {
-	1: "Wipes cash, compute, producers and any training run. Keeps equity and everything in later layers.",
-	2: "Also wipes equity and staff. Keeps insights, research and the best training score.",
-	3: "Also wipes insights, research and the best training score. Keeps breakthroughs, data, energy and automation.",
-	4: "Wipes data and energy. Keeps breakthroughs, running moonshots, legacy and its perks, the AGI stage, rival progress and challenges. Paradigm upgrades reset.",
+	1: "Restart equipment, cash, compute and active training. Keep staff, equity, focus and best score.",
+	2: "Restart equipment, cash, compute, training, equity and staff. Keep research, focus and best score.",
+	3: "Restart the lab, staff, equity, insights, research, focus and generation score. Keep breakthroughs, data, energy and automation.",
+	4: "Restart the lab, staff, research, focus, generation score, data, energy and paradigm upgrades. Keep breakthroughs, automation, moonshots, legacy, AGI progress, rivals and challenges.",
 }
 const LAYER_ART := ["", "funding", "generation", "paradigm", "singularity"]
 
@@ -20,10 +22,10 @@ var _button: Button
 var _dialog: ConfirmationDialog
 
 
-## A layer k is shown as reachable once the layer below has been reset, or once this layer's gain is non-zero.
+## Preview the next reset only after its prerequisite.
 static func is_layer_unlocked(k: int) -> bool:
 	var s: GameState = _game().state
-	return s.resets(k - 1) > 0 or s.resets(k) > 0 or int(Sim.reset_preview(s, k)["gain"]) >= 1
+	return s.resets(k) > 0 or (s.resets(k - 1) > 0 if k > 1 else Sim.reset_preview(s, 1)["allowed"])
 
 
 static func _game() -> Node:
@@ -63,6 +65,7 @@ func setup(k: int, on_result: Callable) -> PanelResetCard:
 	_dialog = ConfirmationDialog.new()
 	_dialog.exclusive = false   # several panels live in one window in the dev harness; only one dialog opens at a time anyway
 	_dialog.confirmed.connect(_do_reset)
+	_dialog.get_label().theme_type_variation = &"MicroLabel"
 	_dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_dialog.get_label().custom_minimum_size.y = 72
 	_dialog.get_ok_button().custom_minimum_size.y = 40
@@ -76,17 +79,17 @@ func refresh() -> void:
 	var p: Dictionary = Sim.reset_preview(_game().state, layer)
 	var cur: String = PanelText.cur_name(str(p["currency"]))
 	var gain := int(p["gain"])
-	_gain.text = "Gain on reset: +%d %s" % [gain, cur]
+	_gain.text = PURPOSE[layer]
 	_holding.text = "You hold: %s %s" % [(p["holding"] as BigNum).format(), cur]
 	_eta.text = _eta_text(Rules.reset_eta(_game().state, layer))
 	var allowed: bool = p["allowed"]
 	if not allowed:
-		_why.text = str(p["reason"])
+		_why.text = "Earn more cash to unlock this reset." if gain == 0 else str(p["reason"])
 	elif p["highlight"]:
-		_why.text = "Worth it: the gain is at least double what you hold."
+		_why.text = "Recommended gain reached."
 	else:
 		_why.text = ""
-	_button.text = "Run +%d %s" % [gain, cur]   # the full name is in the dialog and the header
+	_button.text = "Reset for +%d %s" % [gain, cur]   # the full name is in the dialog and the header
 	_button.disabled = not allowed
 	_dialog.title = "Run %s?" % PanelText.layer_title(layer)
 	_dialog.dialog_text = "You gain +%d %s. %s" % [gain, cur, WIPES[layer]]
@@ -104,7 +107,7 @@ func _tip() -> String:
 	if not p["allowed"]:
 		lines.append(str(p["reason"]))
 	elif p["highlight"]:
-		lines.append("Worth it: the gain is at least double what you hold.")
+		lines.append("Recommended gain reached.")
 	lines.append("Est.: times assume cash income stays at today's rate.")
 	return "\n".join(lines)
 

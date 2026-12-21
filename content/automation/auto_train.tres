@@ -6,7 +6,7 @@
 script = ExtResource("1_s")
 id = "auto_train"
 title = "Auto-train"
-description = "Starts a standard training run whenever idle."
+description = "Replaces batches. Automatically chases a new best or runs Fine-tune for cash when idle."
 icon = "automation"
 order = 2
 cost = 2.0

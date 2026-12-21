@@ -2,7 +2,7 @@ class_name GoalRail
 extends HBoxContainer
 ## One-line "Next" rail under the HUD: the nearest goal, a thin progress bar and the percent.
 ## A tap cycles the top three goals. The tooltip explains the goal and what it rewards.
-## Locked benchmarks show their requirements, never their name or reward.
+## A pinned benchmark takes priority and displays the first unmet step.
 
 const TOP := 3
 const RAIL_H := 14.0
@@ -10,6 +10,7 @@ const REFRESH := 0.25
 
 var _goals: Array = []
 var _index := 0
+var _tracked := ""
 var _title: Label
 var _bar: ProgressBar
 var _pct: Label
@@ -52,6 +53,10 @@ func _gui_input(ev: InputEvent) -> void:
 
 
 func _refresh() -> void:
+	var pin: String = Game.state.persist.get("tracked_benchmark", "")
+	if _tracked != pin:
+		_index = 0
+		_tracked = pin
 	_goals = Rules.next_goals(Game.state, TOP)
 	if _goals.is_empty():
 		_title.text = "Next: all goals met"
@@ -59,10 +64,19 @@ func _refresh() -> void:
 		_pct.text = "100%"
 		return
 	var g := _current()
-	var p := clampf(float(g["progress"]), 0.0, 1.0)
+	var p := _display_progress(g)
 	_title.text = _label(g)
 	_bar.value = p * 100.0
-	_pct.text = "%d%%" % floori(p * 100.0)
+	_pct.text = "Now" if g.kind == "producer" and p >= 1.0 else "%d%%" % floori(p * 100.0)
+
+
+## Logarithmic ranking helps distant goals compete. Show the actual share of a price on screen.
+func _display_progress(g: Dictionary) -> float:
+	if g.kind == "producer":
+		var price := Sim.cost_for(Game.state, g.id, 1)
+		var cash := Game.state.cur("cash")
+		return 1.0 if cash.gte(price) else cash.divide(price).to_float()
+	return clampf(float(g.progress), 0.0, 1.0)
 
 
 func _current() -> Dictionary:
@@ -71,7 +85,9 @@ func _current() -> Dictionary:
 
 func _label(g: Dictionary) -> String:
 	if g["kind"] == "benchmark":
-		return "Benchmark: " + _requires(g)
+		var d = Content.get_def("benchmarks", g.id)
+		var line := ("Pin: " if g.get("tracked", false) else "Goal: ") + PanelText.next_requirement(Game.state, d)
+		return line if line.length() <= 29 else line.left(26) + "..."
 	return "Next: %s" % g["title"]
 
 
@@ -86,12 +102,11 @@ func _tip() -> String:
 	if _goals.is_empty():
 		return "All goals met\nNothing left to chase for now."
 	var g := _current()
-	var pct := "Progress: %d%%" % floori(clampf(float(g["progress"]), 0.0, 1.0) * 100.0)
+	var pct := "Progress: %d%%" % floori(_display_progress(g) * 100.0)
 	match g["kind"]:
 		"benchmark":
 			return "\n".join([
-				"Next benchmark", str(g["hint"]), "Requires: " + _requires(g),
-				"Reward hidden until earned.", pct])
+				str(g.title), "Requires: " + _requires(g), pct])
 		"agi":
 			return "\n".join([str(g["title"]), str(g["hint"]), "Requires: " + _requires(g), pct])
 	return "\n".join([str(g["title"]), str(g["hint"]), pct])

@@ -30,6 +30,9 @@ var _endings: Array[Label] = []
 var _new_run: Button
 
 
+var _challenge_section: VBoxContainer
+
+
 func _build() -> void:
 	_card = PanelResetCard.new().setup(4, Callable(self, "report"))
 	page.add_child(_card)
@@ -131,6 +134,7 @@ func _build_rivals() -> void:
 
 func _build_challenges() -> void:
 	var cb := PanelKit.section(page, "Regulation challenges", "regulation")
+	_challenge_section = cb
 	cb.add_child(PanelKit.caption(
 		"One challenge at a time. Each has a goal checked when its time runs out: a reward if met, a penalty if not. " +
 		"A completed challenge can't be entered again. Abandoning gives neither. Tier II needs tier I passed; tier III needs tier II."))
@@ -251,6 +255,8 @@ func wants_attention() -> bool:
 func _refresh() -> void:
 	_card.refresh()
 	var s: GameState = Game.state
+	_legacy.get_parent().visible = s.resets(4) > 0
+	_challenge_section.visible = s.resets(4) > 0
 	_legacy.text = "Legacy: %s" % s.cur("legacy").format()
 	for key in _perks:
 		var o: Dictionary = _perks[key]
@@ -292,6 +298,8 @@ func _refresh_agi(s: GameState) -> void:
 		_decision.text = "No stage is waiting. The next one unlocks when its conditions are met."
 
 	var ev: Dictionary = s.run["eval"]
+	_eval_bar.visible = not ev.is_empty()
+	_eval_status.visible = _eval_bar.visible or float(s.run["eval_cooldown"]) > 0.0
 	if not ev.is_empty():
 		var total := Endgame.seconds(String(ev["method"]))
 		_eval_bar.max_value = total
@@ -308,6 +316,8 @@ func _refresh_agi(s: GameState) -> void:
 
 	for m in METHODS:
 		var o: Dictionary = _choices[m]
+		o.info.visible = idx >= 0 and ev.is_empty()
+		o.buy.visible = o.info.visible
 		var reason := Endgame.choice_blocker(s, m)
 		o.info.text = _choice_text(s, m) + ("" if reason == "" else "\n" + reason)
 		o.buy.disabled = reason != ""

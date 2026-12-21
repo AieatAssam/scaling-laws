@@ -9,4 +9,4 @@ title = "Frontier Model"
 description = "One step on the road to AGI."
 icon = "agi"
 order = 1
-conditions = Array[Dictionary]([{"type": "training_best_gte", "value": 4.0}])
+conditions = Array[Dictionary]([{"type": "training_best_gte", "value": 4.0}, {"type": "resets_gte", "layer": 3, "value": 1}])

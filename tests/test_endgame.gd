@@ -107,6 +107,9 @@ func test_agi_peak_requirements_survive_lower_layer_wipes_and_unlock_sequentiall
 	s.run["stage"] = 0
 	var evs: Array = []
 	Endgame.unlock_stages(s, evs)
+	assert_eq(int(s.run["stage"]), 0, "do not start a rival race while the AGI tab is hidden")
+	s.run["resets_done"][2] = 1
+	Endgame.unlock_stages(s, evs)
 	assert_eq(int(s.run["stage"]), 1, "only the next uncleared stage may unlock")
 
 

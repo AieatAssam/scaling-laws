@@ -5,7 +5,7 @@ class_name Sim
 const REVENUE := 0.5             # cash per compute/sec (before cash mults)
 const COST_GROWTH := 1.15
 const MILESTONES := [25, 50, 100, 200]   # each milestone doubles that producer's output
-const MIN_TRAIN_SPEND := 100.0
+const BATCH_SIZE := 3
 const TRAIN_ENERGY := 10.0
 const TRAIN_DATA := 2.0
 const REFUND_SHARE := 0.5        # a failed run returns this share of its spend to compute
@@ -94,12 +94,7 @@ static func best_producer(s: GameState) -> String:
 	for d in producers(s):
 		if not producer_available(s, d.id):
 			continue
-		var n := s.owned(d.id) + 1
-		var m := 1
-		for ms in MILESTONES:
-			if n >= ms:
-				m *= 2
-		var ratio := cost_for(s, d.id, 1).log10() - _log10(float(d.base_output) * m * Upgrades.tier_mult(s, d.id))
+		var ratio := cost_for(s, d.id, 1).log10() - producer_gain(s, d.id, 1).log10()
 		if ratio < best_ratio:
 			best_ratio = ratio
 			best = d.id
@@ -110,13 +105,40 @@ static func best_producer(s: GameState) -> String:
 
 ## Output of producer `id` per second before the compute multiplier (milestone doublings included).
 static func producer_raw_rate(s: GameState, id: String) -> BigNum:
+	return _tier_rate(s, id, s.owned(id))
+
+
+static func _tier_rate(s: GameState, id: String, n: int) -> BigNum:
 	var d = s.db.get_def("producers", id)
-	var n := s.owned(id)
-	var m := 1
+	var units := n
 	for ms in MILESTONES:
 		if n >= ms:
-			m *= 2
-	return _big(float(d.base_output) * n * m * Upgrades.tier_mult(s, id))
+			units *= 2
+	return _big(float(d.base_output) * units * Upgrades.tier_mult(s, id))
+
+
+static func to_milestone(owned: int) -> int:
+	for threshold in MILESTONES:
+		if threshold > owned:
+			return threshold - owned
+	return 0
+
+
+## Direct gain on this tier, including the boost to machines already owned.
+static func producer_gain(s: GameState, id: String, count: int) -> BigNum:
+	return _tier_rate(s, id, s.owned(id) + count).subtract(producer_raw_rate(s, id))
+
+
+## A free choice after funding. Layer two survives funding and model resets until a Paradigm Shift.
+const FOCUS := {"cash": 1.20, "compute": 1.10}
+
+
+static func choose_focus(s: GameState, key: String) -> bool:
+	var lab: Dictionary = s.run["layers"][2]
+	if s.resets(1) < 1 or not FOCUS.has(key) or lab.get("focus", "") != "":
+		return false
+	lab["focus"] = key
+	return true
 
 
 static func raw_rate(s: GameState) -> BigNum:
@@ -342,8 +364,7 @@ static func training_preview(s: GameState, id: String) -> Dictionary:
 		"ok": false, "reason": "", "id": id, "title": d.title, "spend": spend, "seconds": float(d.seconds) / Rules.mult(s, "train_speed"),
 		"score_mult": float(d.score_mult),
 		"base_fail": float(d.fail_chance), "fail_factor": factor, "fail_chance": float(d.fail_chance) * factor,
-		# Smallest compute stock at which this share meets MIN_TRAIN_SPEND.
-		"min_compute": _big(MIN_TRAIN_SPEND / share) if share > 0.0 else BigNum.new(),
+		"min_compute": _big(d.min_compute),
 		"predicted_score": predicted,
 		"revenue_seconds": float(d.revenue_seconds),
 		"revenue": cash_per_second(s).mul_f(float(d.revenue_seconds)),
@@ -354,8 +375,8 @@ static func training_preview(s: GameState, id: String) -> Dictionary:
 	}
 	if not (s.run["layers"][0]["training"] as Dictionary).is_empty():
 		p["reason"] = "already training"
-	elif spend.compare(_big(MIN_TRAIN_SPEND)) < 0:
-		p["reason"] = "needs at least %d compute" % int(MIN_TRAIN_SPEND)
+	elif s.cur("compute").lt(p["min_compute"]):
+		p["reason"] = "needs at least %d compute" % int(d.min_compute)
 	elif not energy_ok:
 		p["reason"] = "not enough energy or data"
 	else:
@@ -363,7 +384,17 @@ static func training_preview(s: GameState, id: String) -> Dictionary:
 	return p
 
 
-static func start_training(s: GameState, id: String) -> Dictionary:
+static func batch_available(s: GameState) -> bool:
+	return s.resets(1) > 0 and not "auto_train" in s.persist["automation"]
+
+
+static func stop_batch(s: GameState) -> void:
+	s.run["layers"][0]["training"].erase("queued")
+
+
+static func start_training(s: GameState, id: String, batch: bool = false) -> Dictionary:
+	if batch and (id != "fine_tune" or not batch_available(s)):
+		return _fail("Fine-tune batches require funding and manual training")
 	var p := training_preview(s, id)
 	if not p["ok"]:
 		return _fail(p["reason"])
@@ -373,9 +404,11 @@ static func start_training(s: GameState, id: String) -> Dictionary:
 		s.set_cur("energy", s.cur("energy").subtract(_big(TRAIN_ENERGY)))
 		s.set_cur("data", s.cur("data").subtract(_big(TRAIN_DATA)))
 	s.run["layers"][0]["training"] = {
-		"type": id, "spend": spend.to_json(), "log": spend.log10(), "left": p["seconds"],
+		"type": id, "spend": spend.to_json(), "log": spend.log10(), "left": p["seconds"], "duration": p["seconds"],
 		"fail": p["fail_chance"], "score_mult": p["score_mult"], "revenue_seconds": p["revenue_seconds"],
 	}
+	if batch:
+		s.run["layers"][0]["training"]["queued"] = BATCH_SIZE - 1
 	return {"ok": true, "id": id, "spend": spend, "seconds": p["seconds"]}
 
 
@@ -431,6 +464,19 @@ static func _train_tick(s: GameState, dt: float, eff: float, evs: Array) -> void
 	if float(t["left"]) > 0.0:
 		return
 	L0["training"] = {}
+	_finish_training(s, t, eff, evs)
+	# Reprice each job after settlement. Never reserve stock or leave a dormant order.
+	var queued := clampi(int(t.get("queued", 0)), 0, BATCH_SIZE - 1)
+	if queued > 0 and t.type == "fine_tune" and batch_available(s):
+		var next := start_training(s, "fine_tune")
+		if next.ok:
+			L0["training"]["queued"] = queued - 1
+			evs.append({"kind": "auto_train", "id": "fine_tune", "batch": true})
+		else:
+			evs.back()["batch_stopped"] = next.reason
+
+
+static func _finish_training(s: GameState, t: Dictionary, eff: float, evs: Array) -> void:
 	s.persist["stats"]["trainings"] = int(s.persist["stats"]["trainings"]) + 1
 	if s.rng.randf() < float(t["fail"]):
 		s.persist["stats"]["failed"] = int(s.persist["stats"]["failed"]) + 1
@@ -481,7 +527,7 @@ static func reset_preview(s: GameState, k: int) -> Dictionary:
 	return {
 		"layer": k, "currency": ld.currency, "gain": gain, "holding": holding,
 		# gain 1 is not worth a reset: without this, holding 0 makes every cycle highlight and auto_* churns.
-		"highlight": gain >= 2 and _big(float(gain)).gte(holding.mul_f(2.0)),
+		"highlight": reason == "" and gain >= 2 and _big(float(gain)).gte(holding.mul_f(2.0)),
 		"allowed": reason == "", "reason": reason,
 	}
 
@@ -674,6 +720,8 @@ static func _benchmarks(s: GameState, evs: Array) -> void:
 		if b.id in s.persist["benchmarks"] or not Rules.check_all(s, b.conditions):
 			continue
 		s.persist["benchmarks"].append(b.id)
+		if s.persist.get("tracked_benchmark", "") == b.id:
+			s.persist["tracked_benchmark"] = ""
 		for e in b.effects:
 			Rules.apply(s, e)
 		evs.append({"kind": "benchmark", "id": b.id, "badge": b.badge})

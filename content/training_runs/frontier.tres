@@ -9,6 +9,7 @@ title = "Frontier push"
 description = "Chase the benchmark: all your compute on one big, risky run. Highest score, no cash burst."
 icon = "training"
 order = 3
+min_compute = 400.0
 spend_share = 1.0
 seconds = 60.0
 fail_chance = 0.3

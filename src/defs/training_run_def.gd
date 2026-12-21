@@ -5,6 +5,8 @@ extends ContentDef
 
 ## Position in the Train tab and in the help table (ties sort by id).
 @export var order: int = 0
+## Minimum wallet balance to start. Only spend_share is charged.
+@export var min_compute: float = 100.0
 ## Share of current compute spent up front, 0..1.
 @export var spend_share: float = 0.5
 ## Run length in seconds.

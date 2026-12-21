@@ -5,6 +5,7 @@ extends PanelBase
 
 var _cards: Dictionary = {}    # run id -> {btn, stat, bar}
 var _runs: Array = []          # TrainingRunDef, by order then id
+var _batch: Button
 var _status: Label
 var _bar: ProgressBar
 var _best: Label
@@ -20,7 +21,7 @@ func _build() -> void:
 
 	_status = PanelKit.label("", PanelKit.TEXT, false)
 	_status.theme_type_variation = &"MicroLabel"
-	_status.clip_text = true
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(_status)
 	_bar = PanelKit.bar(PanelKit.CYAN)
 	_bar.custom_minimum_size.y = 6
@@ -66,8 +67,7 @@ func wants_attention() -> bool:
 
 
 ## One full-width row per run type: name and Start button on top, a compact stat line under them.
-## The stat line is "spend / seconds / fail chance / predicted score"; a run with a cash burst swaps the spend share
-## for the burst ("+X"). A score above the best is marked with ^ in green.
+## Show the stock target until affordable, then the spend and expected rewards.
 func _row(d) -> PanelContainer:
 	var id: String = d.id
 	var c := PanelKit.card()
@@ -82,16 +82,23 @@ func _row(d) -> PanelContainer:
 	var stat := PanelKit.label("", PanelKit.MUTED)  # wraps at phone width rather than clipping a late-game burst
 	stat.theme_type_variation = &"MicroLabel"
 	left.add_child(stat)
-	var bar := PanelKit.bar(PanelKit.TEAL)  # compute toward the minimum spend; only while short
+	var bar := PanelKit.bar(PanelKit.TEAL)  # compute toward the stock requirement; only while short
 	bar.custom_minimum_size.y = 6
 	bar.visible = false
 	left.add_child(bar)
 	var btn := PanelKit.button("Start", Callable(), false)
 	btn.theme_type_variation = &"MicroButton"
-	btn.custom_minimum_size = Vector2(64, PanelKit.TOUCH_H)
+	btn.custom_minimum_size = Vector2(64, 44)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	btn.pressed.connect(func() -> void: _start(id))
 	h.add_child(btn)
+	if id == "fine_tune":
+		_batch = PanelKit.button("", _on_batch, false)
+		_batch.theme_type_variation = &"MicroButton"
+		_batch.custom_minimum_size = Vector2(64, 44)
+		_batch.size_flags_horizontal = Control.SIZE_SHRINK_END
+		h.add_child(_batch)
+		Tip.attach(_batch, "Run three Fine-tunes in sequence. Each spends 25% of current compute when it starts. Stop queue lets the current run finish. A reset or insufficient resources clears the queue.")
 	# The row and its button share one tooltip: the blocker reason, when there is one, is its second line.
 	Tip.attach(c, Callable(self, "_tip").bind(id))
 	Tip.attach(btn, Callable(self, "_tip").bind(id))
@@ -122,7 +129,7 @@ func _tip(id: String) -> String:
 	var fac: Dictionary = p["factors"]
 	var total := float(fac["total"])
 	var lines: Array[String] = []
-	lines.append("%s: %s of your compute, %ds." % [d.title, PanelKit.pct(d.spend_share), int(d.seconds)])
+	lines.append("%s: %s of your compute, %ds." % [d.title, PanelKit.pct(d.spend_share), ceili(float(p["seconds"]))])
 	var why := _blocker(id, p)
 	if why != "":
 		lines.append("Blocked: " + why)
@@ -139,10 +146,9 @@ func _tip(id: String) -> String:
 	lines.append("Fail chance %s (base %s, Ops x%.2f). If it fails: no score or burst, %s (%s of spend) back to compute." % [
 		PanelKit.pct(float(p["fail_chance"])), PanelKit.pct(float(p["base_fail"])), float(p["fail_factor"]),
 		(p["spend"] as BigNum).mul_f(Sim.REFUND_SHARE).format(), PanelKit.pct(Sim.REFUND_SHARE)])
-	lines.append("Each doubling of spend adds %.2f to the score. Bigger runs score more but fail more often." % (
+	lines.append("Each doubling of spend adds %.2f to the score." % (
 		log(2.0) / log(10.0) * total * float(d.score_mult)))
-	lines.append("Minimum spend is %d compute, so this needs %s compute." % [
-		int(Sim.MIN_TRAIN_SPEND), (p["min_compute"] as BigNum).format()])
+	lines.append("Requires %s compute in stock." % (p["min_compute"] as BigNum).format())
 	if s.resets(3) > 0:
 		lines.append("Also costs %d energy and %d data." % [int(Sim.TRAIN_ENERGY), int(Sim.TRAIN_DATA)])
 	return "\n".join(lines)
@@ -168,8 +174,17 @@ func _factors_tip() -> String:
 	return "\n".join(lines)
 
 
-func _start(id: String) -> void:
-	var r: Dictionary = Game.start_training(id)
+func _on_batch() -> void:
+	var t: Dictionary = Game.state.run["layers"][0]["training"]
+	if t.is_empty():
+		_start("fine_tune", true)
+	elif int(t.get("queued", 0)) > 0:
+		Game.stop_batch()
+		_refresh()
+
+
+func _start(id: String, batch: bool = false) -> void:
+	var r: Dictionary = Game.start_training(id, batch)
 	report(r, "Started %s." % Sim.run_def(Game.state, id).title)
 	if r.get("ok", false):
 		PanelKit.pop(_cards[id]["btn"])
@@ -191,6 +206,8 @@ func _on_finished(r: Dictionary) -> void:
 	else:
 		_msg = "Failed: %s returned." % (r["refund"] as BigNum).format()
 		_msg_color = PanelKit.AMBER
+	if r.has("batch_stopped"):
+		_msg += " Queue stopped. " + str(r.batch_stopped).capitalize()
 	PanelKit.flash(_status)
 	_refresh()
 
@@ -199,16 +216,23 @@ func _refresh() -> void:
 	var s: GameState = Game.state
 	var t: Dictionary = s.run["layers"][0]["training"]
 	var best := float(s.run["layers"][2]["best"])
+	var queued := int(t.get("queued", 0))
+	_batch.visible = Sim.batch_available(s) and (t.is_empty() or queued > 0)
+	_batch.disabled = t.is_empty() and not Game.training_preview("fine_tune").ok
+	_batch.text = "Stop\nqueue" if queued > 0 else "Run %d" % Sim.BATCH_SIZE
+	_cards.fine_tune.btn.visible = queued == 0
+	_bar.visible = not t.is_empty()
 	if t.is_empty():
-		_status.text = _msg if _msg != "" else "Idle. Pick a run below."
+		_status.text = _msg if _msg != "" else "A new best boosts compute output."
 		_status.add_theme_color_override("font_color", PanelKit.col(_msg_color if _msg != "" else PanelKit.TEXT))
 		_bar.value = 0.0
 	else:
 		var d = Sim.run_def(s, t["type"])
-		_status.text = "%s: %ds left" % [d.title, ceili(float(t["left"]))]
+		var step := " %d/%d" % [Sim.BATCH_SIZE - queued, Sim.BATCH_SIZE] if t.has("queued") else ""
+		_status.text = "%s%s · %ds left" % [d.title, step, ceili(float(t["left"]))]
 		_status.add_theme_color_override("font_color", PanelKit.col(PanelKit.CYAN))
-		_bar.max_value = float(d.seconds)
-		_bar.value = float(d.seconds) - float(t["left"])
+		_bar.max_value = float(t.get("duration", d.seconds))
+		_bar.value = _bar.max_value - float(t["left"])
 	for d in _runs:
 		var id: String = d.id
 		var p: Dictionary = Game.training_preview(id)
@@ -221,14 +245,38 @@ func _refresh() -> void:
 		bar.max_value = 1.0
 		bar.value = 0.0 if cur.is_zero() else clampf(pow(10.0, cur.log10() - min_c.log10()), 0.0, 1.0)
 		var score := float(p["predicted_score"])
-		var beats := score > best
 		var stat: Label = c.stat
-		var mark := " ^" if beats else ""
-		if float(d.revenue_seconds) > 0.0:  # short at phone width: the burst takes the spend share's place
-			stat.text = "%ds fail %s -> %.1f%s +%s" % [int(d.seconds), PanelKit.pct(float(p["fail_chance"])),
-				score, mark, (p["revenue"] as BigNum).format()]
+		if t.get("type", "") == id:
+			bar.visible = false
+			var paid := BigNum.from_json(t.spend).format()
+			stat.text = "Spent %s compute\n%s fail" % [paid, PanelKit.pct(float(t.fail))]
+			if queued > 0:
+				stat.text += " · %d queued" % queued
+			stat.add_theme_color_override("font_color", PanelKit.col(PanelKit.CYAN))
+			c.btn.text = "Live"
+			continue
+		var purpose: String = {"fine_tune": "Cash", "standard": "Cash + score", "frontier": "Score only"}[id]
+		var risk := "%ds · %s fail" % [ceili(float(p["seconds"])), PanelKit.pct(float(p["fail_chance"]))]
+		c.btn.text = "Start" if p["ok"] else "Busy" if not t.is_empty() else "Wait"
+		if id == "fine_tune" and _batch.visible and t.is_empty():
+			c.btn.text = "Run 1"
+		if bar.visible:
+			stat.text = "%s · %s\nNeed %s compute" % [purpose, risk, min_c.format()]
 		else:
-			stat.text = "%s %ds fail %s -> %.1f%s" % [PanelKit.pct(d.spend_share), int(d.seconds),
-				PanelKit.pct(float(p["fail_chance"])), score, mark]
-		stat.add_theme_color_override("font_color", PanelKit.col(PanelKit.GREEN if beats else PanelKit.MUTED))
-	_best.text = "Best %s / multiplier x%.2f" % [BigNum.from_float(best).format(), Sim.training_factors(s)["total"]]
+			var share := PanelKit.pct(d.spend_share)
+			var batch_choice := id == "fine_tune" and _batch.visible
+			var cost := "%s compute (%s)" % [(p["spend"] as BigNum).format(), share]
+			if batch_choice:
+				cost = "%s compute\n%s per run" % [(p["spend"] as BigNum).format(), share]
+			if s.resets(3) > 0:
+				cost += "\n%d energy + %d data" % [Sim.TRAIN_ENERGY, Sim.TRAIN_DATA]
+			var reward := "Score ~%.1f" % score
+			if d.revenue_seconds > 0:
+				reward += " · ~%s cash" % (p["revenue"] as BigNum).format()
+			if batch_choice:
+				reward = "~%s cash" % (p["revenue"] as BigNum).format()
+				if score > best:
+					reward += "\nScore ~%.1f" % score
+			stat.text = "%s\n%s\n%s" % [cost, risk, reward]
+		stat.add_theme_color_override("font_color", PanelKit.col(PanelKit.GREEN if p["ok"] and score > best else PanelKit.TEXT if p["ok"] else PanelKit.MUTED))
+	_best.text = "Best %s · Compute x%.2f" % [BigNum.from_float(best).format(), Rules.training_bonus(s)]

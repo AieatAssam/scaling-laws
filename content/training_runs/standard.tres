@@ -9,6 +9,7 @@ title = "Standard run"
 description = "The all-rounder: a full training pass on 60% of your compute. Moderate score and a moderate cash burst. A safe chase: it only has to match your best."
 icon = "training"
 order = 2
+min_compute = 200.0
 spend_share = 0.6
 seconds = 60.0
 fail_chance = 0.12

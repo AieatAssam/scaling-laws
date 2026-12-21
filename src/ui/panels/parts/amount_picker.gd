@@ -5,6 +5,8 @@ extends HBoxContainer
 
 signal changed(amount: int)
 
+const NEXT_MILESTONE := -2
+
 var amount := 1
 var _choices: Array = []
 var _btns := {}  # amount -> Button
@@ -22,12 +24,16 @@ func setup(label: String, choices: Array, verb: String) -> AmountPicker:
 	for a in choices:
 		var b := Button.new()
 		b.text = "x%d" % a if a > 0 else "MAX"
+		if a == NEXT_MILESTONE:
+			b.text = "2x"
 		b.toggle_mode = true
 		b.button_group = group
 		b.custom_minimum_size = Vector2(0, PanelKit.TOUCH_H)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(select.bind(a))
-		if a < 0:
+		if a == NEXT_MILESTONE:
+			Tip.attach(b, "Next doubling\nBuy exactly enough machines to double this tier's output.")
+		elif a < 0:
 			Tip.attach(b, "%s as many as you can afford per tap.\nApplies to every %s button in this panel." % [verb, verb.to_lower()])
 		else:
 			Tip.attach(b, "%s %d per tap.\nApplies to every %s button in this panel." % [verb, a, verb.to_lower()])

@@ -55,7 +55,7 @@ const MAX_TICK_SECONDS := 1.0
 
 var state: GameState
 var running := false
-var save_path: String = "user://save.json"
+var save_path: String = SaveSystem.DEFAULT_PATH
 var _autosave_t := 0.0
 ## Unix time the app went away (paused, or lost focus on mobile/web); 0 when it is not away.
 var _away_since := 0.0
@@ -135,9 +135,10 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_RESUMED:
 			_end_away()
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
-			save_now()
 			if _losing_focus_is_away():
 				_begin_away()
+			else:
+				save_now()
 		NOTIFICATION_APPLICATION_FOCUS_IN:
 			if _losing_focus_is_away():
 				_end_away()
@@ -151,8 +152,8 @@ static func _losing_focus_is_away() -> bool:
 
 ## The app went away: save now, and start measuring how long. A second signal for the same absence is ignored.
 func _begin_away() -> void:
-	save_now()
 	if _away_since == 0.0:
+		save_now()
 		_away_since = Time.get_unix_time_from_system()
 		_ticked_since = 0.0
 
@@ -240,8 +241,13 @@ func buy_producer(id: String, count: int = 1) -> Dictionary:
 	return r
 
 
-func start_training(run_type: String) -> Dictionary:
-	var r := Sim.start_training(state, run_type)
+func stop_batch() -> void:
+	Sim.stop_batch(state)
+	save_now()
+
+
+func start_training(run_type: String, batch: bool = false) -> Dictionary:
+	var r := Sim.start_training(state, run_type, batch)
 	if r["ok"]:
 		training_started.emit(run_type)
 	return r

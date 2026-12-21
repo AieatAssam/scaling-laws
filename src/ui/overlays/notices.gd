@@ -15,6 +15,7 @@ var _toast: PanelContainer
 var _toast_icon: TextureRect
 var _toast_title: Label
 var _toast_t := 0.0
+var _badge_count := 0
 
 
 func _ready() -> void:
@@ -42,6 +43,11 @@ func _ready() -> void:
 	_toast_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_toast_icon)
 	_toast_title = Label.new()
+	_toast_title.custom_minimum_size.x = 216
+	_toast_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_title.theme_type_variation = &"MicroLabel"
 	row.add_child(_toast_title)
 
@@ -129,8 +135,12 @@ func _show(heading: String, body: String) -> bool:
 func show_benchmark(id: String, badge: String) -> void:
 	var d = Content.get_def("benchmarks", id)
 	_toast_icon.texture = Fx.tex("res://assets/badges/%s.png" % badge, Vector2i(48, 48))  # fallback at logical size
+	_badge_count = _badge_count + 1 if _toast_t > 0.0 and _toast_icon.visible else 1
 	_toast_icon.visible = true
-	_toast_title.text = "Benchmark: %s" % (d.title if d else id)
+	var headline := "Achievement unlocked" if _badge_count == 1 else "%d achievements unlocked" % _badge_count
+	_toast_title.text = "%s\n%s" % [headline, d.title if d else id]
+	if d != null:
+		_toast_title.text += "\n" + d.reward_text()
 	_toast.visible = true
 	_toast_t = 3.0
 	Fx.pop(_toast_icon, 1.25)

@@ -92,6 +92,11 @@ func _initialize() -> void:
 		notices.get("_toast").hide()
 	await _settle()
 	await _save(root.get_texture().get_image(), "%s/05-stats.png" % out, true)
+	# Let the audio mixer release the looping music before the capture process exits.
+	for player in root.get_node("Audio").get_children():
+		if player is AudioStreamPlayer:
+			player.stop()
+	await create_timer(0.2).timeout
 	quit()
 
 

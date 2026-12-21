@@ -12,6 +12,9 @@ var _programme: Dictionary
 var _done: Label
 
 
+var _sections: Array[Control]
+
+
 func _build() -> void:
 	_card = PanelResetCard.new().setup(3, Callable(self, "report"))
 	page.add_child(_card)
@@ -45,6 +48,7 @@ func _build() -> void:
 		Tip.attach(c, Callable(self, "_auto_tip").bind(id))
 
 	var mb := PanelKit.section(page, "Moonshots", "breakthroughs")
+	_sections = [box, ab, mb]
 	mb.add_child(PanelKit.caption("Regular projects use one slot (two with Second Bay). Research Programme runs alongside them. Projects run offline and rewards last through resets."))
 	for i in 2:
 		var sl := PanelKit.label("", PanelKit.TEXT)
@@ -219,13 +223,14 @@ func _refresh_moonshots(s: GameState) -> void:
 func _refresh() -> void:
 	_card.refresh()
 	var s: GameState = Game.state
+	for section in _sections:
+		section.visible = s.resets(3) > 0
+	if s.resets(3) == 0:
+		return
 	_stock.text = "Breakthroughs: %s · Data: %s · Energy: %s / %d" % [
 		s.cur("breakthroughs").format(), s.cur("data").format(), s.cur("energy").format(), int(Sim.ENERGY_CAP)]
-	if s.resets(3) == 0:
-		_rates.text = "Energy and data start after your first Paradigm Shift."
-	else:
-		_rates.text = "Data +%s/s · Energy +%d/s, capped at %d." % [
-			PanelText.num(Sim.DATA_RATE), int(Sim.ENERGY_RATE), int(Sim.ENERGY_CAP)]
+	_rates.text = "Data +%s/s · Energy +%d/s, capped at %d." % [
+		PanelText.num(Sim.DATA_RATE), int(Sim.ENERGY_RATE), int(Sim.ENERGY_CAP)]
 	var owned: Array = s.persist["automation"]
 	for id in _autos:
 		var o: Dictionary = _autos[id]

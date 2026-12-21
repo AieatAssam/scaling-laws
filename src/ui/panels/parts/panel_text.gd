@@ -37,7 +37,14 @@ static func condition(c: Dictionary) -> String:
 		"currency_gte":
 			return "%s >= %s" % [cur_name(c["id"]), num(c["value"])]
 		"resets_gte":
-			return "%s done" % layer_title(int(c["layer"]))
+			return "%s x%d" % [layer_title(int(c["layer"])), int(c["value"])]
+		"stat_gte":
+			var names := {"news": "News caught", "papers": "Papers reviewed", "ships": "Stages shipped",
+				"tier_1": "Tier 1 challenges passed", "tier_2": "Tier 2 challenges passed",
+				"tier_3": "Tier 3 challenges passed", "solo_ship": "All-ship runs",
+				"solo_full": "All-eval runs", "solo_redteam": "All-red-team runs",
+				"evals_passed": "Evaluations passed", "moonshots": "Moonshots completed", "landmarks": "Landmarks"}
+			return "%s x%d" % [names.get(c.id, str(c.id).capitalize()), int(c.value)]
 		"training_best_gte":
 			return "Best training score >= %s" % num(c["value"])
 		"staff_gte":
@@ -51,7 +58,12 @@ static func condition(c: Dictionary) -> String:
 		"benchmark_unlocked":
 			return "Benchmark: %s" % title_of("benchmarks", c["id"])
 		"flag_set":
-			return "Flag: %s" % String(c["id"]).capitalize()
+			var flag := String(c.id)
+			if flag.begins_with("outpaced_"):
+				return "Outpace " + flag.trim_prefix("outpaced_").capitalize()
+			if flag.begins_with("rival_"):
+				return flag.trim_prefix("rival_").trim_suffix("_launched").capitalize() + " launches"
+			return flag.capitalize()
 		"debt_gte":
 			return "Debt >= %s" % num(c["value"])
 		"compute_rate_gte":
@@ -63,10 +75,16 @@ static func condition(c: Dictionary) -> String:
 static func condition_now(s: GameState, c: Dictionary) -> Dictionary:
 	var text := condition(c)
 	match c["type"]:
+		"stat_gte":
+			text += " (now %d)" % int(s.persist["stats"].get(c.id, 0))
+		"staff_gte":
+			text += " (now %d)" % int(s.run["layers"][1]["staff"].get(c.id, 0))
+		"resets_gte":
+			text += " (now %d)" % s.resets(int(c.layer))
 		"currency_gte":
-			text += " (now %s)" % s.cur(c["id"]).format()
+			text = "%s  %s / %s" % [cur_name(c.id), s.cur(c.id).format(), num(c.value)]
 		"owned_gte":
-			text += " (now %d)" % s.owned(c["id"])
+			text = "%s  %d / %d" % [title_of("producers", c.id), s.owned(c.id), int(c.value)]
 		"training_best_gte":
 			text += " (now %.2f)" % float(s.run["layers"][2]["best"])
 		"slider_gte":
@@ -110,3 +128,14 @@ static func conditions(list: Array) -> String:
 	for c in list:
 		parts.append(condition(c))
 	return "; ".join(parts) if not parts.is_empty() else "none"
+
+## One remaining step for the compact goal rail.
+static func next_requirement(s: GameState, d) -> String:
+	for c in d.conditions:
+		if not Rules.check(s, c):
+			if c.type == "benchmark_unlocked":
+				var part = s.db.get_def("benchmarks", c.id)
+				if part != null:
+					return next_requirement(s, part)
+			return condition(c)
+	return "Complete"

@@ -81,11 +81,12 @@ jobs:
             VER="${TAG#v}"
             grep -qx "config/version=\"$VER\"" project.godot \
               || { echo "project.godot config/version must be \"$VER\" for tag $TAG"; exit 1; }
-            grep -q "application/short_version=\"$VER\"" export_presets.cfg \
-              && grep -q "application/version=\"$VER\"" export_presets.cfg \
-              && grep -q "version/name=\"$VER\"" export_presets.cfg \
-              && grep -q "file_version=\"$VER.0\"" export_presets.cfg \
-              || { echo "export_presets.cfg versions must be $VER"; exit 1; }
+            for field in application/short_version application/version version/name application/file_version; do
+              expected="$VER"
+              if [[ "$field" == application/file_version ]]; then expected="$VER.0"; fi
+              grep -Fqx "$field=\"$expected\"" export_presets.cfg \
+                || { echo "Unexpected $field for $TAG"; exit 1; }
+            done
           else
             VER=$(sed -n 's/^config\/version="\([^"]*\)"/\1/p' project.godot)
             TAG="v0.0.0-dev.${GITHUB_SHA::7}"
@@ -118,6 +119,13 @@ jobs:
           godot --headless --path . -s tools/smoke.gd 2>&1 | tee smoke.log
           grep -qx "OK" smoke.log
 
+      - name: Play the opening purchase, milestone and funding reset
+        run: |
+          set -o pipefail
+          godot --headless --path . --quit-after 300 -s tools/lab_smoke.gd 2>&1 | tee lab.log
+          grep -qx "LAB OK" lab.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compile Error' lab.log; then exit 1; fi
+
       - name: Export presets
         env:
           TAG: ${{ steps.ver.outputs.tag }}
@@ -142,13 +150,16 @@ jobs:
             echo "== $z ($(du -h "$z" | cut -f1))"
             unzip -l "$z" | tail -n +4 | head -n -2 | awk '{print "   " $4}'
           done
-          # Required entries
-          unzip -l "build/scaling-laws-$TAG-macos.zip" | grep -q "Scaling Laws.app/Contents/MacOS/Scaling Laws"
-          unzip -l "build/scaling-laws-$TAG-windows.zip" | grep -q "ScalingLaws.exe"
-          unzip -l "build/scaling-laws-$TAG-windows.zip" | grep -q "ScalingLaws.pck"
-          unzip -l "build/scaling-laws-$TAG-linux.zip" | grep -q "ScalingLaws.x86_64"
-          unzip -l "build/scaling-laws-$TAG-linux.zip" | grep -q "ScalingLaws.pck"
-          for f in index.html index.js index.wasm index.pck; do unzip -l "build/scaling-laws-$TAG-web.zip" | grep -q " $f\$"; done
+          # Read each listing in full so pipefail cannot turn a successful match into SIGPIPE.
+          check_entry() {
+            unzip -Z1 "build/scaling-laws-$TAG-$1.zip" | grep -Fx "$2" >/dev/null
+          }
+          check_entry macos "Scaling Laws.app/Contents/MacOS/Scaling Laws"
+          check_entry windows ScalingLaws.exe
+          check_entry windows ScalingLaws.pck
+          check_entry linux ScalingLaws.x86_64
+          check_entry linux ScalingLaws.pck
+          for f in index.html index.js index.wasm index.pck; do check_entry web "$f"; done
           # Dev-only paths must not be packed (pck stores res:// paths as plain strings)
           for pck in build/win/ScalingLaws.pck build/linux/ScalingLaws.pck build/web/index.pck; do
             for dev in "tools/" "tests/" "addons/gut" "docs/" "art/style_ref" "art/README" "gutconfig" "SPEC.md"; do
@@ -332,11 +343,41 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  ios:
+    name: Verify iOS Release and package Xcode project
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install matching Godot editor and iOS template
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 "$BASE_URL/Godot_v${GODOT_VERSION}-stable_macos.universal.zip" -o "$RUNNER_TEMP/editor.zip"
+          ditto -x -k "$RUNNER_TEMP/editor.zip" "$RUNNER_TEMP/editor"
+          echo "GODOT=$RUNNER_TEMP/editor/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          dest="$HOME/Library/Application Support/Godot/export_templates/$GODOT_VERSION.stable"
+          mkdir -p "$dest"
+          curl -fL --retry 3 "$BASE_URL/$TEMPLATES_TPZ" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -j "$RUNNER_TEMP/templates.tpz" templates/ios.zip -d "$dest"
+      - name: Compile unsigned device build
+        env:
+          IOS_OUT: ${{ runner.temp }}/ios
+          IOS_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          tools/ios_release.sh
+          ditto -c -k --keepParent "$IOS_OUT" "$RUNNER_TEMP/ScalingLaws-iOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcode
+          path: ${{ runner.temp }}/ScalingLaws-iOS.zip
+          if-no-files-found: error
+          retention-days: 14
+
   # Creates or updates the GitHub Release only for v* tags after all builds succeed.
   publish:
     name: Publish GitHub Release
-    needs: [build, android]
-    if: ${{ needs.build.result == 'success' && needs.android.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build, android, ios]
+    if: ${{ needs.build.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

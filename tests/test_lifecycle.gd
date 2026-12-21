@@ -77,3 +77,12 @@ func test_ticks_during_a_frame_are_capped() -> void:
 	var t0 := float(game.state.persist["stats"]["time"])
 	game._process(3600.0)  # a frame that carries a whole hour of gap
 	assert_almost_eq(float(game.state.persist["stats"]["time"]) - t0, GameScript.MAX_TICK_SECONDS, 0.001)
+
+
+func test_mobile_focus_loss_then_pause_writes_once() -> void:
+	assert_eq(SaveSystem.DEFAULT_PATH, "user://save.json")
+	game._begin_away()
+	game._begin_away()
+	assert_signal_emit_count(game, "saved", 1)
+	assert_true(FileAccess.file_exists(PATH))
+	assert_false(FileAccess.file_exists(PATH + ".bak"))

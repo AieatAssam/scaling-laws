@@ -19,10 +19,20 @@ The game has several layers of resets, revealed as you play. Each trades some cu
 
 ## How the first hour plays
 
-- Buy compute producers. They make compute, and compute earns cash. The next machine is always just expensive enough to feel like a sensible decision.
-- Start a training run when you have compute to spare. Fine-tuning is quick and safe for cash; Standard runs balance score and cash; Frontier runs risk more for a higher score. Successful runs improve production.
-- When your first Funding Round is ready, take it. It resets cash, compute, producers and any active training, then gives you Equity and unlocks hiring. Staff add cash or compute bonuses.
+- Buy a laptop with cash. Machines earn cash and bank compute at the same time. Spending compute on training leaves the income rate intact.
+- Compare the cyan output gains before buying. Gold marks a doubling. After five laptops, choose **2x** to buy exactly enough to reach the next milestone at 25, 50, 100 or 200 machines. A time next to a disabled price estimates the wait at current income.
+- At 100 compute, Fine-tune spends a quarter for a chance at a cash burst. At 200, Standard spends 60% for cash and a stronger score. At 400, Frontier risks the entire stock for score alone. Beat your best to increase output.
+- Funding opens at 10M total cash earned. Wait for 40M to start with two Equity. It resets cash, compute, producers and any active training, then gives you Equity and unlocks hiring. Spend Equity on staff. Choose a free lab focus of +20% cash income or +10% compute production. Compute also feeds cash income. Reconsider the choice at each Paradigm Shift.
+- After funding, **Run 3** queues three Fine-tunes. Each spends 25% of the compute available when it starts. **Stop queue** keeps the current run. Auto-train later chooses runs for you.
 - Later, ship a model to open research. The research desk brings you papers with choices, because apparently the lab needed more review meetings.
+
+## Achievements
+
+Open **Wins** to browse 120 achievements. **Near** shows eight goals ranked by progress. **Pin** puts the next step above the lab and saves it between sessions. **Earned** lists your rewards, newest first.
+
+**Sets** includes three permanent rooftop lights. Earn First Light by owning five laptops, banking 1,000 compute and reaching a training score of four. Each badge counts once earned, even across resets. Deep Blue and Star Atlas add the other two lights.
+
+[See a pinned set and the first rooftop beacon](docs/screenshots/06-beacons.png)
 
 ## Controls
 
@@ -33,7 +43,7 @@ The game has several layers of resets, revealed as you play. Each trades some cu
 
 ## Screenshots
 
-Phone captures are exactly 360x640 and upscaled 3x with nearest-neighbour filtering (1080x1920). The desktop capture is 1280x720.
+The four phone captures below are exactly 360x640 and upscaled 3x with nearest-neighbour filtering (1080x1920). The desktop capture is 1280x720.
 
 <p align="center">
   <img src="docs/screenshots/02-producers.png" width="270" alt="Producer list on phone">
@@ -45,6 +55,10 @@ Phone captures are exactly 360x640 and upscaled 3x with nearest-neighbour filter
 ## Saves
 
 The versioned JSON save lives at `user://save.json` in Godot's per-user storage. The game keeps a rolling `user://save.json.bak` backup for recovery and migrates older saves when needed.
+
+## iOS
+
+The [iOS release guide](docs/ios-release.md) covers the unsigned Xcode artifact, signing, device tests and TestFlight.
 
 ## For developers
 

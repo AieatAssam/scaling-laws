@@ -9,5 +9,5 @@ title = "Benchmarks"
 icon = "benchmarks"
 order = 90
 conditions = Array[Dictionary]([])
-hint = "Achievements that pay out for good."
-body = "## How they unlock\nEach benchmark unlocks once, when its conditions hold: compute, cash, producers owned, resets, time played and more. Once unlocked, it stays unlocked.\n## Effects\nEach benchmark gives a permanent bonus that survives every reset. Bonuses stack.\n## Badges\nA badge shows how hard a benchmark was to earn. The tiers run from bronze up to cosmic; see the icon legend."
+hint = "Pin a goal and collect permanent rewards."
+body = "## Finding a goal\nOpen Wins and choose Near to see eight goals close to completion. Pin one to show its next step above the lab. Your pin stays until you earn the badge, unpin it or pick another.\n## Sets\nComplete each listed achievement. A plus marks a finished step. First Light, Deep Blue and Star Atlas each add a permanent beacon to the roof.\n## Rewards\nEach achievement unlocks once. Production bonuses stack across resets. The three beacons are cosmetic. Open Earned to see your newest rewards first."

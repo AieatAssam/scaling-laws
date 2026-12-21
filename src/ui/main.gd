@@ -13,18 +13,23 @@ const TAB_LABELS := {
 	"paradigm": "Paradigm", "singularity": "AGI", "benchmarks": "Bench", "settings": "Settings",
 	"help": "Help",
 }
+const SHORT_TABS := {
+	"producers": "Lab", "training": "Run", "funding": "Fund", "generation": "Ship",
+	"paradigm": "Tech", "singularity": "AGI", "benchmarks": "Wins", "settings": "Set",
+	"help": "Help",
+}
 const TAB_TIPS := {
 	"producers": "Buy producers. Each one makes compute, the raw output everything else scales from.",
-	"training": "Train models: Fine-tune for cash, Frontier for score, Standard for both. A success scores and pays a cash burst.",
+	"training": "Train models: Fine-tune for cash, Frontier for score, Standard for both. Beat your best to raise production.",
 	"funding": "Hire staff with equity. Each hire multiplies a bonus to cash or compute.",
 	"generation": "Ship models: the alignment slider, Model Generation resets and the research tree.",
 	"paradigm": "Breakthroughs, data and energy, and the automation that runs the rest.",
 	"singularity": "Final reset for legacy, regulation challenges, rivals, the AGI road and endings.",
-	"benchmarks": "Benchmarks unlock as you reach milestones and give permanent effects.",
+	"benchmarks": "Pin an achievement above the lab. Complete sets to light permanent rooftop beacons.",
 	"settings": "Motion, UI scale, saves and resets.",
 	"help": "How the game works: resets, training, events, offline progress and the icon legend.",
 }
-const TAB_LABEL_MIN_WIDTH := 96.0   # tabs narrower than this (phones) show only the icon
+const TAB_LABEL_MIN_WIDTH := 96.0   # stack icon above a short caption on compact tabs
 ## Currencies beyond compute/cash, shown in the HUD once their layer has been reset (or they are held).
 const HUD_EXTRA := ["equity", "insights", "breakthroughs", "data", "energy", "legacy"]
 ## Extra height under HUD text clipped to its label. At fractional content scale (every phone but 360 px wide) a label
@@ -54,6 +59,7 @@ var _head_row: HBoxContainer       # phones: headline and Stats button side by s
 var _headline_scale: TickLabel
 var _headline_stage: Label
 var _headline_icon: TextureRect
+var _headline_currency := ""
 var _headline_line: Label
 var _extras := {}              # currency -> {box: Control, value: TickLabel}
 var _saved: Label
@@ -172,6 +178,7 @@ func _build_hud() -> PanelContainer:
 	flow.add_child(_cash["box"])
 	_compute = _chip("compute", true, true)
 	(_compute["value"] as TickLabel).theme_type_variation = &"MicroValue"
+	(_compute["value"] as TickLabel).add_theme_color_override("font_color", Fx.col(Fx.ACCENT))
 	Tip.attach(_compute["box"], Callable(self, "_compute_tip"))
 	flow.add_child(_compute["box"])
 	for c in HUD_EXTRA:
@@ -241,14 +248,16 @@ func _build_hud() -> PanelContainer:
 func _headline_tip() -> String:
 	if int(Game.state.resets(4)) > 0:
 		return "AGI road\nStage requirements progress and the current ending trajectory."
-	return "Frontier reset\nCurrent layer currency and the gain available on reset. Highlighted when the gain is at least twice your holding."
+	return "Next reset\nEarn the remaining cash to unlock a payout. Spending cash does not reduce progress. Gold marks a recommended reset."
 
 
 func _refresh_headline() -> void:
 	var h := Rules.headline(Game.state)
 	_headline_scale.set_target(h["scale"])
 	_headline_stage.text = str(h["stage_name"])
-	_headline_icon.texture = Fx.tex_fit("res://assets/icons/%s.png" % h["currency"], Vector2i(16, 16))
+	if _headline_currency != h["currency"]:
+		_headline_currency = h["currency"]
+		_headline_icon.texture = Fx.tex_fit("res://assets/icons/%s.png" % _headline_currency, Vector2i(16, 16))
 	_headline_line.text = str(h["line"])
 	_headline_line.add_theme_color_override("font_color", Fx.col(Fx.ACCENT if h["highlight"] else Fx.MUTED))
 
@@ -259,6 +268,12 @@ func _chip(icon_name: String, with_rate: bool, compact := false) -> Dictionary:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # grid columns share the free width
+	if with_rate:
+		var title := Label.new()
+		title.theme_type_variation = &"MicroLabel"
+		title.text = icon_name.to_upper()
+		title.add_theme_color_override("font_color", Fx.col(Fx.ACCENT if icon_name == "compute" else Fx.GOLD))
+		box.add_child(title)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 6 if not compact else 4)
 	box.add_child(head)
@@ -296,11 +311,16 @@ func _build_panels() -> void:
 		_panels[id] = p
 		var b := Button.new()
 		b.theme_type_variation = &"TabButton"
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			var style := ThemeDB.get_project_theme().get_stylebox(state, "TabButton").duplicate() as StyleBoxFlat
+			style.content_margin_left = 2
+			style.content_margin_right = 2
+			b.add_theme_stylebox_override(state, style)
 		b.toggle_mode = true
 		b.button_group = _tab_group
 		b.icon = Fx.tex_fit("res://assets/icons/%s.png" % PANEL_ICONS[id], Vector2i(16, 16))  # 16 px: nine tabs fit 360 px
 		b.add_theme_font_size_override("font_size", 8)
-		b.custom_minimum_size = Vector2(0, 34)  # width comes from the theme: nine icon tabs must fit 360 px
+		b.custom_minimum_size = Vector2(0, 46)  # width comes from the theme: nine icon tabs must fit 360 px
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_text = true
 		Tip.attach(b, Callable(self, "_tab_tip").bind(id))
@@ -389,7 +409,10 @@ func _layout_tabs() -> void:
 	var slot := bar.size.x / maxf(shown, 1.0)
 	for id in _tabs:
 		var b: Button = _tabs[id]
-		b.text = TAB_LABELS.get(id, "") if slot >= TAB_LABEL_MIN_WIDTH else ""
+		var compact := slot < TAB_LABEL_MIN_WIDTH
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if compact else VERTICAL_ALIGNMENT_CENTER
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if compact else HORIZONTAL_ALIGNMENT_LEFT
+		b.text = SHORT_TABS[id] if compact else TAB_LABELS[id]
 
 
 func _first_unlocked() -> String:
@@ -430,10 +453,11 @@ func _fit_base() -> void:
 func _on_resized() -> void:
 	var portrait := size.y > size.x
 	_body.vertical = portrait
-	_lab_slot.size_flags_stretch_ratio = 0.75 if portrait else 1.0   # portrait: keep the lab visible while leaving room for panel rows
+	_lab_slot.size_flags_stretch_ratio = clampf(1.0 - (size.y - 600.0) * 0.001, 0.75, 0.96) if portrait else 1.0   # portrait: keep the lab visible while leaving room for panel rows
 	_panel_area.size_flags_stretch_ratio = 1.5 if portrait else 1.0
 	_hud_flow.columns = 4 if portrait else (9 if size.x >= 1000.0 else 4)
 	var target: Node = _head_row if portrait else _hud_flow
+	_headline_scale.get_parent().visible = not portrait and size.x >= 1280.0
 	_headline.vertical = portrait
 	_headline.add_theme_constant_override("separation", 0 if portrait else 8)
 	if _headline != null and _headline.get_parent() != target:

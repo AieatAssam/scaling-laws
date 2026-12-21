@@ -56,6 +56,7 @@ func _initialize() -> void:
 				row += " | %-10.2f %5.1f%%" % [float(vals[d.id]["score"]), float(vals[d.id]["cash"]) * 100.0]
 			print(row + " | " + Sim.pick_training(s))
 			ok = _check_row(vals, ph["name"], n) and ok
+	content.free()
 	var shares := _seed_shares()
 	if shares.is_empty():
 		printerr("CHECK FAILED: could not read the PICKS line from tools/simulate.gd (seed %d)" % SEED)

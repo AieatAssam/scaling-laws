@@ -147,3 +147,54 @@ func test_compute_rate_condition_reads_output_not_held_compute() -> void:
 	var first = Sim.producers(s)[0]
 	Support.set_owned(s, first.id, ceili(1000.0 / float(first.base_output)))
 	assert_true(Rules.check(s, cond), "a producer rate of 1000/s sustains the requirement")
+
+
+func test_preview_includes_existing_machines_and_multiple_doublings() -> void:
+	var id: String = Sim.producers(s)[0].id
+	Support.set_owned(s, id, 24)
+	Support.set_cash_float(s, "cash", 1e30)
+	var before := Sim.producer_raw_rate(s, id)
+	var gain := Sim.producer_gain(s, id, 26)
+	assert_true(Sim.buy_producer(s, id, 26)["ok"])
+	assert_true(Support.bn_near(before.add(gain), Sim.producer_raw_rate(s, id)))
+
+
+func test_focus_lasts_from_funding_until_paradigm_shift() -> void:
+	assert_false(Sim.choose_focus(s, "cash"))
+	s.run["resets_done"][0] = 1
+	assert_false(Sim.choose_focus(s, "unknown"))
+	assert_true(Sim.choose_focus(s, "cash"))
+	assert_false(Sim.choose_focus(s, "compute"))
+	var loaded := GameState.from_dict(content, s.to_dict())
+	assert_almost_eq(Rules.mult(loaded, "cash"), 1.20, 0.0001)
+	for k in [1, 2, 3]:
+		loaded.run["layers"][k]["life"] = BigNum.from_float(1e20)
+		assert_true(Sim.perform_reset(loaded, k)["ok"])
+		if k < 3:
+			assert_false(Sim.choose_focus(loaded, "compute"))
+			assert_almost_eq(Rules.mult(loaded, "cash"), 1.20, 0.0001)
+	var baseline := Rules.mult(loaded, "compute")
+	assert_true(Sim.choose_focus(loaded, "compute"))
+	assert_almost_eq(Rules.mult(loaded, "cash"), 1.0, 0.0001)
+	assert_almost_eq(Rules.mult(loaded, "compute"), baseline * 1.10, 0.0001)
+
+
+func test_next_doubling_stops_at_the_last_milestone() -> void:
+	assert_eq(Sim.to_milestone(0), 25)
+	assert_eq(Sim.to_milestone(24), 1)
+	assert_eq(Sim.to_milestone(25), 25)
+	assert_eq(Sim.to_milestone(199), 1)
+	assert_eq(Sim.to_milestone(200), 0)
+	assert_eq(Sim.to_milestone(300), 0)
+
+
+func test_opening_grant_shortens_only_the_first_rebuild() -> void:
+	var id := "intern_laptop"
+	assert_true(Sim.buy_producer(s, id).ok)
+	Sim.tick(s, 9.0)
+	assert_eq(Sim.max_affordable(s, id), 0)
+	Sim.tick(s, 1.01)
+	assert_eq(Sim.max_affordable(s, id), 1)
+	s.run["layers"][1]["life"] = BigNum.from_float(4e7)
+	assert_true(Sim.perform_reset(s, 1).ok)
+	assert_eq(s.cur("cash").to_float(), 20.0)

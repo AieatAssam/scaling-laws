@@ -41,8 +41,19 @@ func test_spend_is_the_run_share_of_compute() -> void:
 		assert_true(Support.bn_near(p["spend"], BigNum.from_float(1e6 * float(d.spend_share))), "spend for %s" % d.id)
 
 
-func test_below_minimum_spend_is_refused() -> void:
-	Support.set_cash_float(s, "compute", Sim.MIN_TRAIN_SPEND * 0.5)
+func test_stock_thresholds_unlock_safer_runs_first() -> void:
+	for id in ["fine_tune", "standard", "frontier"]:
+		var required: float = {"fine_tune": 100, "standard": 200, "frontier": 400}[id]
+		Support.set_cash_float(s, "compute", required - 1)
+		assert_false(Sim.training_preview(s, id).ok)
+		Support.set_cash_float(s, "compute", required)
+		var p := Sim.training_preview(s, id)
+		assert_true(p.ok)
+		assert_almost_eq(p.spend.to_float(), required * _def(id).spend_share, 0.001)
+
+
+func test_below_minimum_stock_is_refused() -> void:
+	Support.set_cash_float(s, "compute", _def("frontier").min_compute * 0.5)
 	var p := Sim.training_preview(s, "frontier")
 	assert_false(p["ok"])
 	assert_string_contains(p["reason"], "at least")
@@ -362,3 +373,65 @@ func test_reset_mid_run_drops_the_run_and_pays_no_burst() -> void:
 	assert_eq(int(st.persist["stats"]["trainings"]), 0, "no run was finished")
 	assert_true(Support.bn_near(st.cur("cash"), BigNum.from_float(GameState.START_CASH)), "cash is the bootstrap amount, no burst")
 	assert_eq(_training_done(Sim.tick(st, 120.0)), {}, "nothing finishes after the reset")
+
+
+func test_batches_are_manual_fine_tunes_after_funding_only() -> void:
+	assert_false(Sim.start_training(s, "fine_tune", true).ok)
+	s.run.resets_done[0] = 1
+	assert_false(Sim.start_training(s, "frontier", true).ok)
+	s.persist.automation.append("auto_train")
+	assert_false(Sim.start_training(s, "fine_tune", true).ok)
+
+
+func test_batch_reprices_each_run_and_survives_save() -> void:
+	s.run.resets_done[0] = 1
+	assert_true(Sim.start_training(s, "fine_tune", true).ok)
+	s = GameState.from_dict(content, JSON.parse_string(JSON.stringify(Support.plain(s.to_dict()))))
+	for i in Sim.BATCH_SIZE:
+		var t: Dictionary = s.run.layers[0].training
+		t.fail = 0.0
+		assert_eq(int(t.queued), Sim.BATCH_SIZE - i - 1)
+		assert_almost_eq(s.cur("compute").to_float(), 1e6 * pow(0.75, i + 1), 0.001)
+		Sim.tick(s, float(t.left))
+	assert_true(s.run.layers[0].training.is_empty())
+	assert_eq(int(s.persist.stats.trainings), Sim.BATCH_SIZE)
+
+
+func test_batch_stops_when_short_or_cancelled() -> void:
+	s.run.resets_done[0] = 1
+	Support.set_cash_float(s, "compute", 100)
+	assert_true(Sim.start_training(s, "fine_tune", true).ok)
+	s.run.layers[0].training.fail = 1.0
+	var done := _training_done(Sim.tick(s, 30))
+	assert_true(done.has("batch_stopped"))
+	assert_true(s.run.layers[0].training.is_empty())
+	Support.set_cash_float(s, "compute", 1000)
+	assert_true(Sim.start_training(s, "fine_tune", true).ok)
+	Sim.stop_batch(s)
+	assert_false(s.run.layers[0].training.is_empty())
+	Sim.tick(s, 30)
+	assert_true(s.run.layers[0].training.is_empty())
+
+
+func test_batch_clears_on_reset_with_no_future_charge() -> void:
+	s.run.resets_done[0] = 1
+	assert_true(Sim.start_training(s, "fine_tune", true).ok)
+	s.run.layers[1].life = BigNum.from_float(4e7)
+	assert_true(Sim.perform_reset(s, 1).ok)
+	Support.set_cash_float(s, "compute", 1000)
+	Sim.tick(s, 60)
+	assert_true(s.run.layers[0].training.is_empty())
+	assert_eq(s.cur("compute").to_float(), 1000.0)
+
+
+func test_batch_pays_energy_and_data_per_start() -> void:
+	s.run.resets_done = [1, 1, 1, 0]
+	Support.set_cash_float(s, "energy", Sim.TRAIN_ENERGY * 2)
+	Support.set_cash_float(s, "data", Sim.TRAIN_DATA * 2)
+	assert_true(Sim.start_training(s, "fine_tune", true).ok)
+	assert_eq(s.cur("data").to_float(), Sim.TRAIN_DATA)
+	var events := Sim.tick(s, 30)
+	assert_eq(int(s.run.layers[0].training.queued), Sim.BATCH_SIZE - 2)
+	assert_almost_eq(s.cur("data").to_float(), Sim.DATA_RATE * 30, 0.001)
+	assert_almost_eq(s.cur("energy").to_float(), Sim.ENERGY_RATE * 30, 0.001)
+	assert_true(events.any(func(e): return e.get("batch", false)))

@@ -114,6 +114,8 @@ static func mult_parts(s: GameState, key: String) -> Array:
 	if key == "compute":
 		out.append({"id": "desk", "name": "Research desk", "value": 1.0 + float(s.run["layers"][2]["desk"]["bonus"])})
 	out.append({"id": "run", "name": "Run upgrades", "value": float(L0["run_mult"].get(key, 1.0))})
+	if Sim.FOCUS.has(key) and s.run["layers"][2].get("focus", "") == key:
+		out.append({"id": "focus", "name": "Lab focus", "value": Sim.FOCUS[key]})
 	out.append_array(Upgrades.parts(s, key))
 	out.append_array(Moonshots.parts(s, key))
 	for t in L0["timed"]:
@@ -171,11 +173,9 @@ static func headline(s: GameState) -> Dictionary:
 	for i in LabData.IDS.size():
 		if s.owned(LabData.IDS[i]) > 0:
 			top = i
-	if top == 6: stage_name = "Office"
-	elif top == 7: stage_name = "Data centre"
-	elif top == 8: stage_name = "Orbit"
-	elif top == 9 or top == 10: stage_name = "Swarm"
-	elif top >= 11: stage_name = "Universe"
+	if top >= 0:
+		stage_name = ["Garage", "Cloud", "Servers", "Data centre", "Silicon", "Campus",
+			"Fusion", "Orbit", "Moon", "Swarm", "Brain", "Universe"][top]
 
 	if s.resets(4) > 0:
 		var stages: Array = s.db.get_all("agi_stages")
@@ -190,9 +190,13 @@ static func headline(s: GameState) -> Dictionary:
 	while layer < 4 and s.resets(layer) > 0:
 		layer += 1
 	var preview := Sim.reset_preview(s, layer)
-	var gain := BigNum.from_float(float(preview["gain"]))
+	var target := Moonshots.threshold_for(s, layer, float(Sim.layer_def(s, layer).threshold))
+	var earned: BigNum = s.run["layers"][layer]["life"]
+	var line := "%s to reset" % BigNum.from_float(target).subtract(earned).format()
+	if preview["allowed"]:
+		line = "+%s %s" % [BigNum.from_float(float(preview["gain"])).format(), preview["currency"]]
 	return {"scale": Sim.compute_per_second(s), "stage_name": stage_name,
-		"line": "%s +%s on reset" % [(preview["holding"] as BigNum).format(), gain.format()],
+		"line": line,
 		"highlight": bool(preview["highlight"]), "currency": str(preview["currency"])}
 
 
@@ -321,6 +325,30 @@ static func _goal(kind: String, id: String, title: String, progress: float, hint
 	return {"kind": kind, "id": id, "title": title, "progress": progress, "hint": hint}
 
 
+## Each requirement contributes equally to a badge. Unlike an unlock, partial sets have value.
+static func benchmark_progress(s: GameState, d) -> float:
+	var total := 0.0
+	for c in d.conditions:
+		# Badge percentages represent actual units collected, even for large wallets.
+		if c.type == "currency_gte" and not check(s, c):
+			total += minf(0.99, s.cur(c.id).divide(BigNum.from_float(c.value)).to_float())
+		else:
+			total += condition_progress(s, c)
+	return total / maxf(1, d.conditions.size())
+
+
+static func benchmark_available(s: GameState, d) -> bool:
+	for c in d.conditions:
+		match c["type"]:
+			"slider_gte", "research_has":
+				if s.resets(2) == 0:
+					return false
+			"staff_gte":
+				if s.resets(1) == 0:
+					return false
+	return true
+
+
 ## The n nearest unmet goals: locked benchmarks, each reset layer's worth-it point, the next producer tier not yet
 ## owned, the next milestone of each owned producer, and the current AGI stage once the Singularity is reachable.
 ## Each is {kind, id, title, progress, hint}. A locked benchmark's title is its real name: the UI hides it.
@@ -328,8 +356,11 @@ static func _goal(kind: String, id: String, title: String, progress: float, hint
 static func next_goals(s: GameState, n: int) -> Array:
 	var goals: Array = []
 	for d in s.db.get_all("benchmarks"):
+		# The default 50% alignment otherwise outranks purchases before the slider exists.
+		if not benchmark_available(s, d):
+			continue
 		if not (d.id in s.persist["benchmarks"]):
-			goals.append(_goal("benchmark", d.id, d.title, conditions_progress(s, d.conditions), d.description))
+			goals.append(_goal("benchmark", d.id, d.title, benchmark_progress(s, d), d.description))
 	for k in range(1, 5):
 		var ld = Sim.layer_def(s, k)
 		if ld == null or (k > 1 and s.resets(k - 1) == 0) or Sim.reset_preview(s, k)["highlight"]:
@@ -360,6 +391,14 @@ static func next_goals(s: GameState, n: int) -> Array:
 		goals.append(_goal("agi", st.id, st.title, conditions_progress(s, Endgame.stage_conditions(s, stage)), st.description))
 	goals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a["progress"] + _big_bonus(a) > b["progress"] + _big_bonus(b))
+	var tracked: String = s.persist.get("tracked_benchmark", "")
+	if tracked != "" and tracked not in s.persist["benchmarks"]:
+		var target = s.db.get_def("benchmarks", tracked)
+		if target != null:
+			goals = goals.filter(func(g): return g.kind != "benchmark" or g.id != tracked)
+			var pin := _goal("benchmark", tracked, target.title, benchmark_progress(s, target), target.description)
+			pin["tracked"] = true
+			goals.push_front(pin)
 	return goals.slice(0, n)
 
 

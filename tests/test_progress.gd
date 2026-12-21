@@ -115,7 +115,7 @@ func test_next_goals_fresh_state_has_first_tier_and_funding_reset() -> void:
 
 func test_next_goals_drop_earned_benchmarks_and_reached_resets() -> void:
 	var s := Support.new_state(content, 1)
-	var bench = content.get_all("benchmarks")[0]
+	var bench = content.get_def("benchmarks", "compute_1k")
 	assert_true(_has(Rules.next_goals(s, 1000), "benchmark", bench.id), "locked benchmark is a goal")
 	s.persist["benchmarks"].append(bench.id)
 	assert_false(_has(Rules.next_goals(s, 1000), "benchmark", bench.id), "earned benchmark is not")
@@ -184,3 +184,10 @@ func test_reset_eta_text_formats() -> void:
 	assert_eq(PanelResetCard._dur(30.0), "<1m")
 	assert_eq(PanelResetCard._dur(720.0), "~12m")
 	assert_eq(PanelResetCard._dur(7200.0), "~2h")
+
+
+func test_alignment_goals_wait_for_the_slider() -> void:
+	var s := Support.new_state(content, 1)
+	assert_false(_has(Rules.next_goals(s, 1000), "benchmark", "alignment_70"))
+	s.run["resets_done"][1] = 1
+	assert_true(_has(Rules.next_goals(s, 1000), "benchmark", "alignment_70"))

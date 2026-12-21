@@ -304,6 +304,10 @@ func test_benchmarks_panel_drag_scrolls() -> void:
 	_set_up_game()
 	var panel := BenchmarksPanel.new()
 	await _host_panel(panel)
+	# Eight near goals can fit without scrolling on the full-height test host.
+	panel._select("All")
+	await get_tree().process_frame
+	await get_tree().process_frame
 	var sc := _panel_scroll(panel)
 	assert_not_null(sc, "benchmarks page is a DragScroll")
 	_own_clock(sc)

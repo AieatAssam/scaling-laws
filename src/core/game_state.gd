@@ -9,7 +9,9 @@ const CURRENCY_LAYER := {
 	"cash": 0, "compute": 0, "equity": 1, "insights": 2,
 	"breakthroughs": 3, "data": 3, "energy": 3, "legacy": 4,
 }
-## Cash granted at the start of every run and after every reset, so the first producer is affordable.
+## New labs have enough left after laptop one to reach laptop two in ten seconds.
+const OPENING_CASH := 38.0
+## Prestige keeps the standard bootstrap amount.
 const START_CASH := 20.0
 
 var db                  # Content autoload (get_all / get_def); untyped so core stays scene-free
@@ -24,7 +26,7 @@ func _init(content_db = null, seed_value: int = 1) -> void:
 	rng.seed = seed_value
 	persist = {
 		"eval_seed": seed_value,  # seeds each Endgame eval roll's own stream (see Endgame._finish_eval)
-		"perm_mult": {}, "legacy_perks": {}, "automation": [], "benchmarks": [],
+		"perm_mult": {}, "legacy_perks": {}, "automation": [], "benchmarks": [], "tracked_benchmark": "",
 		"best_all": 0.0,
 		"stats": {"runs": 1, "resets": 0, "time": 0.0, "trainings": 0, "failed": 0, "events": 0, "launches": 0, "news": 0, "moonshots": 0,
 				"upgrades": 0, "evals_passed": 0, "evals_failed": 0, "ships": 0, "solo_full": 0, "solo_redteam": 0, "solo_ship": 0, "tier_1": 0, "tier_2": 0, "tier_3": 0},
@@ -46,7 +48,7 @@ static func fresh_run() -> Dictionary:
 	var layers: Array = []
 	for i in 5:
 		layers.append(fresh_layer())
-	layers[0]["cur"]["cash"] = BigNum.from_float(START_CASH)
+	layers[0]["cur"]["cash"] = BigNum.from_float(OPENING_CASH)
 	return {
 		"layers": layers, "resets_done": [0, 0, 0, 0], "stage": 0, "slider": 0.5,
 		"peak_compute_rate": 0.0, "agi_peaks": {"owned": {}, "energy": 0.0, "training_best": 0.0},

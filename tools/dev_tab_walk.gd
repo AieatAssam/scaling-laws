@@ -81,6 +81,11 @@ func _initialize() -> void:
 		await _overlay_walk(main, vp, out, mode, s)
 		print("tabs shown: %s" % ", ".join(tabs.keys().filter(func(k): return (tabs[k] as Button).is_visible_in_tree())))
 	print("CHECK items=%d problems=%d" % [_checked, _problems])
+	# Let the audio mixer release the looping music before the capture process exits.
+	for player in root.get_node("Audio").get_children():
+		if player is AudioStreamPlayer:
+			player.stop()
+	await create_timer(0.2).timeout
 	quit(1 if _problems > 0 else 0)
 
 
@@ -303,6 +308,8 @@ func _check_button(b: Button, tag: String) -> void:
 	var pad: float = sb.get_margin(SIDE_LEFT) + sb.get_margin(SIDE_RIGHT)
 	var icon_w: float = (b.icon.get_width() + b.get_theme_constant("h_separation")) if b.icon != null else 0.0
 	var w: float = _widest_line(font, b.text, fs) + pad + icon_w
+	if b.icon != null and b.vertical_icon_alignment != VERTICAL_ALIGNMENT_CENTER:
+		w = maxf(_widest_line(font, b.text, fs), b.icon.get_width()) + pad
 	if w > b.size.x + EPS:
 		_problem("CLIP-H", b, tag, "'%s' needs %.0f, button %.0f" % [b.text, w, b.size.x])
 

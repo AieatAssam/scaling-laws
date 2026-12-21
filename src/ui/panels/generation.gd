@@ -10,7 +10,6 @@ var _desk_signature := ""
 var _card: PanelResetCard
 var _slider_info: Label
 var _slider: HSlider
-var _presets: Array[Button] = []
 var _insights: Label
 var _tree: PanelResearchTree
 
@@ -45,7 +44,6 @@ func _build() -> void:
 			func() -> Dictionary: return Game.set_slider(p), "Alignment set to %s." % PanelKit.pct(p))
 		row.add_child(b)
 		b.theme_type_variation = &"MicroButton"
-		_presets.append(b)
 
 	var rb := PanelKit.section(page, "Research", "research")
 	_insights = PanelKit.label("", PanelKit.TEXT)
@@ -92,21 +90,21 @@ func _on_slider(v: float) -> void:
 
 func _refresh() -> void:
 	_card.refresh()
-	_refresh_desk()
 	var s: GameState = Game.state
 	var unlocked := s.resets(2) > 0
+	_desk.visible = Desk.unlocked(s)
+	if _desk.visible:
+		_refresh_desk()
+	_slider.get_parent().visible = unlocked
+	_insights.get_parent().visible = unlocked
+	if not unlocked:
+		return
 	var sl := float(s.run["slider"])
-	_slider.editable = unlocked
 	_slider.set_value_no_signal(sl)
-	for b in _presets:
-		b.disabled = not unlocked
-	if unlocked:
-		_slider_info.text = ("Alignment %s. Compute ×%.2f from capability, ×%.2f from debt (debt %.1f). " +
-			"Below %s alignment, debt grows.") % [
-			PanelKit.pct(sl), Rules.capability(s), Rules.debt_factor(s),
-			float(s.run["layers"][0]["debt"]), PanelKit.pct(Sim.SLIDER_SAFE)]
-	else:
-		_slider_info.text = "Alignment unlocks after your first Model Generation. Low alignment buys raw capability and adds debt."
+	_slider_info.text = ("Alignment %s. Compute ×%.2f from capability, ×%.2f from debt (debt %.1f). " +
+		"Below %s alignment, debt grows.") % [
+		PanelKit.pct(sl), Rules.capability(s), Rules.debt_factor(s),
+		float(s.run["layers"][0]["debt"]), PanelKit.pct(Sim.SLIDER_SAFE)]
 	_insights.text = "Insights: %s" % s.cur("insights").format()
 	_tree.refresh()
 

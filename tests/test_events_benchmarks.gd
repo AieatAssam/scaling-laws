@@ -204,3 +204,26 @@ func test_each_benchmark_unlocks_once_and_applies_its_bonus() -> void:
 
 		var again := Sim.tick(s, 0.0).filter(func(e): return e["kind"] == "benchmark" and e["id"] == b.id)
 		assert_true(again.is_empty(), "%s not re-awarded" % b.id)
+
+
+func test_beacon_set_counts_progress_and_clears_pin_on_completion() -> void:
+	var s := _fresh()
+	var d = _def("benchmarks", "beacon_ember")
+	s.persist["tracked_benchmark"] = d.id
+	s.persist["benchmarks"].append("compute_1k")
+	assert_almost_eq(Rules.benchmark_progress(s, d), 1.0 / 3.0, 0.001)
+	var loaded := GameState.from_dict(content, s.to_dict())
+	assert_eq(Rules.next_goals(loaded, 3)[0].id, d.id)
+	Support.set_owned(loaded, "intern_laptop", 5)
+	loaded.run["layers"][2]["best"] = 4.0
+	Sim.tick(loaded, 0.0)
+	assert_true(d.id in loaded.persist["benchmarks"])
+	assert_eq(loaded.persist["tracked_benchmark"], "")
+	assert_eq(Rules.benchmark_progress(loaded, d), 1.0)
+
+
+func test_wallet_badge_reports_actual_share_of_target() -> void:
+	var s := _fresh()
+	var d = _def("benchmarks", "compute_1k")
+	s.set_cur("compute", BigNum.from_float(250))
+	assert_almost_eq(Rules.benchmark_progress(s, d), 0.25, 0.0001)

@@ -353,7 +353,7 @@ func _tooltip_phase() -> void:
 		var opt: Control = _panel("training").get("_cards")["fine_tune"]["btn"]
 		await _reveal(opt)
 		await _hover(opt)
-		_check(_tip_showing() and _tip_text().contains("Needs 400.00 compute for Fine-tune"), "%s: disabled training option says what it needs" % key)
+		_check(_tip_showing() and _tip_text().contains("Needs 100.00 compute for Fine-tune"), "%s: disabled training option says what it needs" % key)
 		_check(_tip_showing() and _inside_view(), "%s: disabled training tip shows inside the view" % key)
 		await _shot("tip_training_disabled_%s" % key)
 		G().state.set_cur("compute", BigNum.from_float(1e4))
@@ -372,6 +372,8 @@ func _tooltip_phase() -> void:
 		await _shot("tip_research_%s" % key)
 
 		_main.call("_select", "benchmarks")
+		await _settle()
+		_panel("benchmarks").call("_select", "All")
 		await _settle()
 		var brow: Dictionary = _panel("benchmarks").get("_rows")[_first_id("benchmarks")]
 		var slot: Control = (brow["badge"] as Control).get_parent()

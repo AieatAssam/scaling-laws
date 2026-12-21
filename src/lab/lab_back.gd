@@ -6,7 +6,6 @@ extends Control
 ## Cross-fades when the backdrop changes. Clouds and stars drift; all of it is still under reduce_motion.
 
 const FADE_SECONDS := 0.9
-const STARS := 12
 const BIG := 2000.0
 const EDGE_SAMPLES := 48  # samples per edge when picking its most common colour
 
@@ -120,14 +119,32 @@ func _edge_colours(t: Texture2D) -> Array:
 
 
 func _ambient() -> void:
-	if _to == "orbit" or _to == "swarm" or _to == "universe":
-		for j in STARS:
-			var p := _to_o + Vector2(fmod(float(j) * 97.0, 320.0), fmod(float(j) * 53.0 + 20.0, 170.0))
-			var tw := 0.8 if view.reduce else 0.45 + 0.55 * sin(_t * 2.0 + float(j) * 1.7)
-			draw_rect(Rect2(p, Vector2(1, 1)), LabData.fade(LabData.C_WHITE, tw))
-	elif not view.reduce:
-		for c in 3:
-			var x := fmod(_t * 5.0 + float(c) * 130.0, 400.0) - 60.0
-			var y := 22.0 + float(c) * 20.0
-			draw_rect(Rect2(x, y, 28, 6), LabData.fade(LabData.C_SLATE, 0.35))
-			draw_rect(Rect2(x + 6.0, y - 3.0, 14, 4), LabData.fade(LabData.C_SLATE, 0.35))
+	var orbit := _to in ["orbit", "swarm", "universe"]
+	var centre := view.view_c()
+	var extent := size / view.unit()
+	var corner := centre - extent * 0.5
+	# Screen-spanning parallax, including the extended sky on wide displays.
+	for j in range(80 if orbit else 42):
+		var rate := 0.12 if j % 3 else 0.34
+		var p := Vector2(fposmod(j * 79.0 - centre.x * rate, extent.x + 1.0),
+			fposmod(j * j * 13.0 + j * 11.0 - centre.y * rate, extent.y + 1.0))
+		p = (corner + p).round()
+		if not orbit and p.y > LabData.GY - 35:
+			continue
+		var tw := 0.7 if view.reduce else 0.6 + 0.35 * sin(_t * 1.5 + float(j) * 1.7)
+		var col := LabData.C_MINT if j % 5 == 0 else LabData.C_WHITE
+		if j % 11 == 0:
+			draw_rect(Rect2(p - Vector2(1, 0), Vector2(3, 1)), LabData.fade(col, tw * 0.4))
+			draw_rect(Rect2(p - Vector2(0, 1), Vector2(1, 3)), LabData.fade(col, tw * 0.4))
+		draw_rect(Rect2(p, Vector2.ONE), LabData.fade(col, tw))
+	if orbit:
+		return
+	# Clouds drift behind the skyline, including when the camera is down at garage level.
+	for c in 5:
+		var drift := 0.0 if view.reduce else _t * (1.0 + c % 2)
+		var x := corner.x + fposmod(drift + c * 91.0 - centre.x * 0.3, extent.x + 50.0) - 45.0
+		var p := Vector2(x, corner.y + extent.y * (0.12 + 0.085 * c)).round()
+		for band in 3:
+			draw_rect(Rect2(p + Vector2(band * 4, -band * 2), Vector2(32 - 9 * band, 2)),
+				LabData.fade(LabData.C_LILAC, 0.20))
+		draw_rect(Rect2(p + Vector2(5, 2), Vector2(27, 1)), LabData.fade(LabData.C_GOLD, 0.22))
